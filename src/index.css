@@ -26,3 +26,13 @@
     letter-spacing: 0.02em;
   }
 }
+
+@media (max-width: 1024px) {
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+  }
+}

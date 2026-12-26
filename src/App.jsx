@@ -1,9 +1,11 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
-  getAthletes, createAthlete, updateAthlete, deleteAthlete,
+  getAthletes, createAthlete, updateAthlete, deleteAthlete, uploadAthletePhoto,
   getTrainingLogs, createTrainingLog, updateTrainingLog, deleteTrainingLog,
   getTestResults, createTestResult, updateTestResult, deleteTestResult,
-  getTestEvents, createTestEvent, updateTestEvent, deleteTestEvent
+  getTestEvents, createTestEvent, updateTestEvent, deleteTestEvent,
+  getClassifications, createClassification, updateClassification, deleteClassification,
+  getComparisons, createComparison, updateComparison, deleteComparison
 } from './api';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
@@ -11,8 +13,10 @@ import DashboardLayout from './components/DashboardLayout';
 import DashboardTab from './components/DashboardTab';
 import ProgressTab from './components/progress/ProgressTab';
 import AthletesTab from './components/AthletesTab';
+import ClassificationsTab from './components/ClassificationsTab';
 import TrainingLogsTab from './components/TrainingLogsTab';
 import TestResultsTab from './components/TestResultsTab';
+import ComparisonsTab from './components/ComparisonsTab';
 import StopwatchTab from './components/StopwatchTab';
 import TestEventsTab from './components/TestEventsTab';
 import StylesTab from './components/StylesTab';
@@ -21,6 +25,16 @@ import GlobalAlert from './components/GlobalAlert';
 
 const MONTHS = ['April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September'];
 const TODAY = new Date().toISOString().split('T')[0];
+
+const INITIAL_ATHLETE_FORM = {
+  id: null,
+  name: '',
+  gender: 'Pa',
+  classification: 'S14',
+  photo_url: '',
+  photo_file: null,
+  photo_preview: ''
+};
 
 export default function App() {
   const [view, setView] = useState(() => {
@@ -31,9 +45,11 @@ export default function App() {
   });
 
   const [athletes, setAthletes] = useState([]);
+  const [classifications, setClassifications] = useState([]);
   const [logs, setLogs] = useState([]);
   const [tests, setTests] = useState([]);
   const [testEvents, setTestEvents] = useState([]);
+  const [comparisons, setComparisons] = useState([]);
   const [selectedAthleteId, setSelectedAthleteId] = useState('');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -44,7 +60,7 @@ export default function App() {
     setAlert({ type, message, title });
   };
 
-  const [athleteForm, setAthleteForm] = useState({ id: null, name: '', gender: 'Pa', classification: 'S14' });
+  const [athleteForm, setAthleteForm] = useState(INITIAL_ATHLETE_FORM);
   const [logForm, setLogForm] = useState({
     id: null,
     athlete_id: '',
@@ -85,16 +101,20 @@ export default function App() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const [aData, lData, tData, eData] = await Promise.all([
+      const [aData, lData, tData, eData, cData, compData] = await Promise.all([
         getAthletes(),
         getTrainingLogs(),
         getTestResults(),
-        getTestEvents()
+        getTestEvents(),
+        getClassifications(),
+        getComparisons()
       ]);
       setAthletes(aData || []);
       setLogs(lData || []);
       setTests(tData || []);
       setTestEvents(eData || []);
+      setClassifications(cData || []);
+      setComparisons(compData || []);
       if (aData?.length && !selectedAthleteId) {
         setSelectedAthleteId(aData[0].id);
         setLogForm((f) => ({ ...f, athlete_id: aData[0].id }));
@@ -135,11 +155,20 @@ export default function App() {
     }
     try {
       const name = athleteForm.name.trim();
+      let photoUrl = athleteForm.photo_url || null;
+
+      // Upload foto baru jika user memilih file
+      if (athleteForm.photo_file) {
+        photoUrl = await uploadAthletePhoto(athleteForm.photo_file);
+      }
+
       const payload = {
         name,
         gender: athleteForm.gender,
-        classification: athleteForm.classification
+        classification: athleteForm.classification,
+        photo_url: photoUrl
       };
+
       if (athleteForm.id) {
         await updateAthlete(athleteForm.id, payload);
         showAlert('success', `Profil **${name}** (${athleteForm.classification}) berhasil diperbarui.`, 'Atlet Diperbarui');
@@ -147,7 +176,8 @@ export default function App() {
         await createAthlete(payload);
         showAlert('success', `**${name}** (${athleteForm.classification}) berhasil ditambahkan ke daftar atlet.`, 'Atlet Ditambahkan');
       }
-      setAthleteForm({ id: null, name: '', gender: 'Pa', classification: 'S14' });
+
+      setAthleteForm(INITIAL_ATHLETE_FORM);
       await loadAll();
     } catch (err) {
       showAlert('error', err.message, 'Gagal Menyimpan Atlet');
@@ -163,6 +193,84 @@ export default function App() {
       await loadAll();
     } catch (err) {
       showAlert('error', err.message, 'Gagal Menghapus Atlet');
+    }
+  };
+
+  // Handler CRUD Klasifikasi Atlet
+  const handleAddClassification = async (payload) => {
+    try {
+      await createClassification(payload);
+      showAlert('success', `Klasifikasi **${payload.code}** (${payload.description}) berhasil ditambahkan.`, 'Klasifikasi Ditambahkan');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menambahkan Klasifikasi');
+    }
+  };
+
+  const handleUpdateClassification = async (id, payload) => {
+    try {
+      await updateClassification(id, payload);
+      showAlert('success', `Klasifikasi **${payload.code}** (${payload.description}) berhasil diperbarui.`, 'Klasifikasi Diperbarui');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Memperbarui Klasifikasi');
+    }
+  };
+
+  const handleDeleteClassification = async (id) => {
+    const target = classifications.find((c) => c.id === id);
+    if (!window.confirm(`Hapus klasifikasi "${target?.code || 'data ini'}"?`)) return;
+    try {
+      await deleteClassification(id);
+      showAlert('success', `Klasifikasi **${target?.code || 'Data'}** telah dihapus.`, 'Klasifikasi Dihapus');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menghapus Klasifikasi');
+    }
+  };
+
+  // Handler CRUD Komper / Probability
+  const handleAddComparison = async (payload) => {
+    try {
+      await createComparison(payload);
+      showAlert(
+        'success',
+        `Data **${payload.athlete_name}** (${payload.region} • ${payload.time_display}) berhasil ditambahkan.`,
+        'Komparasi Ditambahkan'
+      );
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menambahkan Komparasi');
+    }
+  };
+
+  const handleUpdateComparison = async (id, payload) => {
+    try {
+      await updateComparison(id, payload);
+      showAlert(
+        'success',
+        `Data **${payload.athlete_name}** (${payload.region} • ${payload.time_display}) berhasil diperbarui.`,
+        'Komparasi Diperbarui'
+      );
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Memperbarui Komparasi');
+    }
+  };
+
+  const handleDeleteComparison = async (id) => {
+    const target = comparisons.find((c) => c.id === id);
+    if (!window.confirm(`Hapus data komparasi "${target?.athlete_name || 'data ini'}"?`)) return;
+    try {
+      await deleteComparison(id);
+      showAlert(
+        'success',
+        `Data **${target?.athlete_name || 'Data'}** telah dihapus.`,
+        'Komparasi Dihapus'
+      );
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menghapus Komparasi');
     }
   };
 
@@ -405,10 +513,19 @@ export default function App() {
             {tab === 'athletes' && (
               <AthletesTab
                 athletes={athletes}
+                classifications={classifications}
                 athleteForm={athleteForm}
                 setAthleteForm={setAthleteForm}
                 onSaveAthlete={handleSaveAthlete}
                 onDeleteAthlete={handleDeleteAthlete}
+              />
+            )}
+            {tab === 'classifications' && (
+              <ClassificationsTab
+                classifications={classifications}
+                onAddClassification={handleAddClassification}
+                onUpdateClassification={handleUpdateClassification}
+                onDeleteClassification={handleDeleteClassification}
               />
             )}
             {tab === 'logs' && (
@@ -431,6 +548,17 @@ export default function App() {
                 setTestForm={setTestForm}
                 onAddTest={handleAddTest}
                 onDeleteTest={handleDeleteTest}
+              />
+            )}
+            {tab === 'comparisons' && (
+              <ComparisonsTab
+                comparisons={comparisons}
+                classifications={classifications}
+                athletes={athletes}
+                tests={tests}
+                onAddComparison={handleAddComparison}
+                onUpdateComparison={handleUpdateComparison}
+                onDeleteComparison={handleDeleteComparison}
               />
             )}
             {tab === 'stopwatch' && (

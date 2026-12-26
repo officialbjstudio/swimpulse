@@ -207,8 +207,16 @@ export default function ProgressTab({
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="flex items-center gap-4 min-w-0">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white text-sky-600 flex items-center justify-center text-2xl sm:text-3xl font-black shrink-0">
-              {selectedAthlete.name.charAt(0).toUpperCase()}
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white text-sky-600 flex items-center justify-center text-2xl sm:text-3xl font-black shrink-0 overflow-hidden border-2 border-white/80 shadow-sm">
+              {selectedAthlete.photo_url || selectedAthlete.avatar_url ? (
+                <img
+                  src={selectedAthlete.photo_url || selectedAthlete.avatar_url}
+                  alt={selectedAthlete.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                selectedAthlete.name.charAt(0).toUpperCase()
+              )}
             </div>
             <div className="min-w-0">
               <p className="text-[10px] font-extrabold uppercase tracking-wider text-sky-100">

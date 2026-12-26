@@ -1,6 +1,27 @@
 import { supabase } from './supabaseClient'
 
-// ==================== ATLET (CRUD) ====================
+// ==================== ATLET (CRUD & FOTO) ====================
+export const uploadAthletePhoto = async (file) => {
+  const fileExt = file.name.split('.').pop()
+  const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${fileExt}`
+  const filePath = `profiles/${fileName}`
+
+  const { error: uploadError } = await supabase.storage
+    .from('athlete-photos')
+    .upload(filePath, file, {
+      cacheControl: '3600',
+      upsert: false
+    })
+
+  if (uploadError) throw uploadError
+
+  const { data } = supabase.storage
+    .from('athlete-photos')
+    .getPublicUrl(filePath)
+
+  return data.publicUrl
+}
+
 export const getAthletes = async () => {
   const { data, error } = await supabase
     .from('athletes')
@@ -152,6 +173,80 @@ export const updateTestEvent = async (id, updates) => {
 export const deleteTestEvent = async (id) => {
   const { error } = await supabase
     .from('test_events')
+    .delete()
+    .eq('id', id)
+  if (error) throw error
+}
+
+// ==================== KLASIFIKASI (CRUD) ====================
+export const getClassifications = async () => {
+  const { data, error } = await supabase
+    .from('classifications')
+    .select('*')
+    .order('code', { ascending: true })
+  if (error) throw error
+  return data
+}
+
+export const createClassification = async (payload) => {
+  const { data, error } = await supabase
+    .from('classifications')
+    .insert([payload])
+    .select()
+  if (error) throw error
+  return data[0]
+}
+
+export const updateClassification = async (id, updates) => {
+  const { data, error } = await supabase
+    .from('classifications')
+    .update(updates)
+    .eq('id', id)
+    .select()
+  if (error) throw error
+  return data[0]
+}
+
+export const deleteClassification = async (id) => {
+  const { error } = await supabase
+    .from('classifications')
+    .delete()
+    .eq('id', id)
+  if (error) throw error
+}
+
+// ==================== KOMPER / PROBABILITY (CRUD) ====================
+export const getComparisons = async () => {
+  const { data, error } = await supabase
+    .from('comparisons')
+    .select('*')
+    .order('time_seconds', { ascending: true })
+  if (error) throw error
+  return data
+}
+
+export const createComparison = async (payload) => {
+  const { data, error } = await supabase
+    .from('comparisons')
+    .insert([payload])
+    .select()
+  if (error) throw error
+  return data[0]
+}
+
+export const updateComparison = async (id, updates) => {
+  const { data, error } = await supabase
+    .from('comparisons')
+    .update(updates)
+    .eq('id', id)
+    .select()
+  if (error) throw error
+  return data[0]
+}
+
+export const deleteComparison = async (id) => {
+  const { error } = await supabase
+    .from('comparisons')
     .delete()
     .eq('id', id)
   if (error) throw error
