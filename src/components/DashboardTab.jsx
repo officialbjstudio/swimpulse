@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import {
   Users, Activity, TrendingUp, Award, Search, Filter,
-  ChevronRight, Calendar, Timer, Layers, Waves, Plus
+  ChevronRight, Calendar, Timer, Layers, Waves, Plus,
+  ShieldCheck, Trophy, Gauge, User
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
@@ -10,12 +11,16 @@ import {
 const formatMeter = (num) => new Intl.NumberFormat('id-ID').format(num) + ' m';
 
 const QUICK_MENUS = [
-  { id: 'progress', label: 'Progres', icon: TrendingUp, color: 'bg-emerald-50 text-emerald-600 border-emerald-200' },
-  { id: 'athletes', label: 'Atlet', icon: Users, color: 'bg-rose-50 text-rose-600 border-rose-200' },
+  { id: 'progress', label: 'Progres', icon: TrendingUp, color: 'bg-sky-50 text-sky-600 border-sky-200' },
+  { id: 'athletes', label: 'Kelola Atlet', icon: Users, color: 'bg-rose-50 text-rose-600 border-rose-200' },
+  { id: 'classifications', label: 'Klasifikasi', icon: ShieldCheck, color: 'bg-teal-50 text-teal-600 border-teal-200' },
   { id: 'logs', label: 'Volume', icon: Activity, color: 'bg-amber-50 text-amber-600 border-amber-200' },
-  { id: 'tests', label: 'Time Trial', icon: Timer, color: 'bg-indigo-50 text-indigo-600 border-indigo-200' },
+  { id: 'tests', label: 'Time Trial', icon: Timer, color: 'bg-sky-50 text-sky-700 border-sky-200' },
+  { id: 'comparisons', label: 'Komper', icon: Trophy, color: 'bg-amber-50 text-amber-700 border-amber-300' },
+  { id: 'stopwatch', label: 'Stopwatch', icon: Gauge, color: 'bg-emerald-50 text-emerald-600 border-emerald-200' },
   { id: 'events', label: 'Nomor Tes', icon: Layers, color: 'bg-cyan-50 text-cyan-600 border-cyan-200' },
-  { id: 'styles', label: 'Gaya Renang', icon: Waves, color: 'bg-violet-50 text-violet-600 border-violet-200' },
+  { id: 'styles', label: 'Gaya Renang', icon: Waves, color: 'bg-blue-50 text-blue-600 border-blue-200' },
+  { id: 'profile', label: 'Profil Pelatih', icon: User, color: 'bg-slate-100 text-slate-700 border-slate-200' },
 ];
 
 export default function DashboardTab({
@@ -100,22 +105,22 @@ export default function DashboardTab({
         </div>
       </div>
 
-      {/* GRID MENU CEPAT ALA PPOB */}
+      {/* GRID MENU CEPAT LENGKAP (10 MENU) */}
       <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm">
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-base font-black text-slate-900">Menu Utama</h3>
           <span className="text-[11px] font-bold text-sky-600">Pilih Layanan</span>
         </div>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-10 gap-2 sm:gap-3">
           {QUICK_MENUS.map((item) => {
             const Icon = item.icon;
             return (
               <button
                 key={item.id}
                 onClick={() => setTab && setTab(item.id)}
-                className="flex flex-col items-center gap-2 py-2 rounded-2xl hover:bg-slate-50 transition cursor-pointer"
+                className="flex flex-col items-center gap-1.5 py-2 rounded-2xl hover:bg-slate-50 transition cursor-pointer"
               >
-                <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center ${item.color}`}>
+                <div className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl border flex items-center justify-center ${item.color}`}>
                   <Icon className="w-5 h-5" />
                 </div>
                 <span className="text-[11px] font-bold text-slate-700 text-center leading-tight">
