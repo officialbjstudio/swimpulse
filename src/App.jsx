@@ -1,0 +1,473 @@
+import React, { useEffect, useState, useMemo } from 'react';
+import {
+  getAthletes, createAthlete, updateAthlete, deleteAthlete,
+  getTrainingLogs, createTrainingLog, updateTrainingLog, deleteTrainingLog,
+  getTestResults, createTestResult, updateTestResult, deleteTestResult,
+  getTestEvents, createTestEvent, updateTestEvent, deleteTestEvent
+} from './api';
+import LandingPage from './components/LandingPage';
+import LoginPage from './components/LoginPage';
+import DashboardLayout from './components/DashboardLayout';
+import DashboardTab from './components/DashboardTab';
+import ProgressTab from './components/progress/ProgressTab';
+import AthletesTab from './components/AthletesTab';
+import TrainingLogsTab from './components/TrainingLogsTab';
+import TestResultsTab from './components/TestResultsTab';
+import StopwatchTab from './components/StopwatchTab';
+import TestEventsTab from './components/TestEventsTab';
+import StylesTab from './components/StylesTab';
+import ProfileTab from './components/ProfileTab';
+import GlobalAlert from './components/GlobalAlert';
+
+const MONTHS = ['April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September'];
+const TODAY = new Date().toISOString().split('T')[0];
+
+export default function App() {
+  const [view, setView] = useState(() => {
+    return localStorage.getItem('swimpulse_auth') === 'true' ? 'dashboard' : 'landing';
+  });
+  const [tab, setTab] = useState(() => {
+    return localStorage.getItem('swimpulse_tab') || 'dashboard';
+  });
+
+  const [athletes, setAthletes] = useState([]);
+  const [logs, setLogs] = useState([]);
+  const [tests, setTests] = useState([]);
+  const [testEvents, setTestEvents] = useState([]);
+  const [selectedAthleteId, setSelectedAthleteId] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  // State Global Alert
+  const [alert, setAlert] = useState(null);
+  const showAlert = (type, message, title) => {
+    setAlert({ type, message, title });
+  };
+
+  const [athleteForm, setAthleteForm] = useState({ id: null, name: '', gender: 'Pa', classification: 'S14' });
+  const [logForm, setLogForm] = useState({
+    id: null,
+    athlete_id: '',
+    log_date: TODAY,
+    month_name: 'September',
+    distance_meters: '',
+    notes: ''
+  });
+  const [testForm, setTestForm] = useState({
+    id: null,
+    athlete_id: '',
+    test_category: 'periodik',
+    test_date: TODAY,
+    test_type: 'TES4',
+    event_name: '150 Fr',
+    time_display: '01:45.00',
+    time_seconds: ''
+  });
+
+  const handleSetTab = (nextTab) => {
+    setTab(nextTab);
+    localStorage.setItem('swimpulse_tab', nextTab);
+  };
+
+  const handleLoginSuccess = () => {
+    localStorage.setItem('swimpulse_auth', 'true');
+    setView('dashboard');
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('swimpulse_auth');
+    localStorage.removeItem('swimpulse_tab');
+    setTab('dashboard');
+    setView('landing');
+  };
+
+  const loadAll = async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const [aData, lData, tData, eData] = await Promise.all([
+        getAthletes(),
+        getTrainingLogs(),
+        getTestResults(),
+        getTestEvents()
+      ]);
+      setAthletes(aData || []);
+      setLogs(lData || []);
+      setTests(tData || []);
+      setTestEvents(eData || []);
+      if (aData?.length && !selectedAthleteId) {
+        setSelectedAthleteId(aData[0].id);
+        setLogForm((f) => ({ ...f, athlete_id: aData[0].id }));
+        setTestForm((f) => ({ ...f, athlete_id: aData[0].id }));
+      }
+    } catch (err) {
+      setErrorMsg(err.message || 'Gagal memuat data. Periksa koneksi internet Anda lalu coba lagi.');
+      showAlert('error', err.message || 'Gagal memuat data. Periksa koneksi internet Anda.', 'Gagal Memuat');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const getAthleteName = (id) => {
+    return athletes.find((a) => String(a.id) === String(id))?.name || 'Atlet';
+  };
+
+  const teamMonthlyData = useMemo(() => (
+    MONTHS.map((m) => ({
+      month: m,
+      total: logs
+        .filter((l) => l.month_name === m)
+        .reduce((sum, l) => sum + (Number(l.distance_meters) || 0), 0)
+    }))
+  ), [logs]);
+
+  const totalVolume = logs.reduce((s, l) => s + (Number(l.distance_meters) || 0), 0);
+
+  const handleSaveAthlete = async (e) => {
+    e.preventDefault();
+    if (!athleteForm.name.trim()) {
+      showAlert('warning', '**Nama atlet** wajib diisi terlebih dahulu.', 'Data Belum Lengkap');
+      return;
+    }
+    try {
+      const name = athleteForm.name.trim();
+      const payload = {
+        name,
+        gender: athleteForm.gender,
+        classification: athleteForm.classification
+      };
+      if (athleteForm.id) {
+        await updateAthlete(athleteForm.id, payload);
+        showAlert('success', `Profil **${name}** (${athleteForm.classification}) berhasil diperbarui.`, 'Atlet Diperbarui');
+      } else {
+        await createAthlete(payload);
+        showAlert('success', `**${name}** (${athleteForm.classification}) berhasil ditambahkan ke daftar atlet.`, 'Atlet Ditambahkan');
+      }
+      setAthleteForm({ id: null, name: '', gender: 'Pa', classification: 'S14' });
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menyimpan Atlet');
+    }
+  };
+
+  const handleDeleteAthlete = async (id) => {
+    const name = getAthleteName(id);
+    if (!window.confirm(`Hapus ${name} beserta semua log & hasil tesnya?`)) return;
+    try {
+      await deleteAthlete(id);
+      showAlert('success', `Data **${name}** beserta seluruh riwayatnya telah dihapus.`, 'Atlet Dihapus');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menghapus Atlet');
+    }
+  };
+
+  const handleAddLog = async (e) => {
+    e.preventDefault();
+    if (!logForm.athlete_id || !logForm.distance_meters) {
+      showAlert('warning', 'Pilih **atlet** dan isi **jarak latihan** (meter) terlebih dahulu.', 'Data Belum Lengkap');
+      return;
+    }
+    const athleteName = getAthleteName(logForm.athlete_id);
+    const meters = Number(logForm.distance_meters);
+    const payload = {
+      athlete_id: logForm.athlete_id,
+      log_date: logForm.log_date,
+      month_name: logForm.month_name,
+      distance_meters: meters,
+      notes: logForm.notes || null
+    };
+
+    try {
+      if (logForm.id) {
+        await updateTrainingLog(logForm.id, payload);
+        showAlert(
+          'success',
+          `Volume **${meters.toLocaleString('id-ID')} m** untuk **${athleteName}** (${logForm.month_name}) berhasil diperbarui.`,
+          'Log Latihan Diperbarui'
+        );
+      } else {
+        await createTrainingLog(payload);
+        showAlert(
+          'success',
+          `Volume **${meters.toLocaleString('id-ID')} m** untuk **${athleteName}** (${logForm.month_name}) tercatat.`,
+          'Log Latihan Tersimpan'
+        );
+      }
+      setLogForm((prev) => ({ ...prev, id: null, distance_meters: '', notes: '' }));
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, logForm.id ? 'Gagal Memperbarui Log' : 'Gagal Menambah Log');
+    }
+  };
+
+  const handleDeleteLog = async (id) => {
+    const target = logs.find((l) => l.id === id);
+    try {
+      await deleteTrainingLog(id);
+      const info = target
+        ? `Log **${Number(target.distance_meters).toLocaleString('id-ID')} m** milik **${target.athletes?.name || 'atlet'}** dihapus.`
+        : 'Log latihan berhasil dihapus.';
+      showAlert('success', info, 'Log Dihapus');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menghapus Log');
+    }
+  };
+
+  const parseDisplayToSeconds = (str) => {
+    const clean = str.replace(',', '.').replace(':', '.');
+    const parts = clean.split('.');
+    if (parts.length === 3) {
+      return Number(parts[0]) * 60 + Number(parts[1]) + Number(parts[2].padEnd(2, '0').slice(0, 2)) / 100;
+    }
+    return Number(str) || 0;
+  };
+
+  const handleAddTest = async (e) => {
+    e.preventDefault();
+    if (!testForm.athlete_id || !testForm.time_display) {
+      showAlert('warning', 'Pilih **atlet** dan isi **catatan waktu** terlebih dahulu.', 'Data Belum Lengkap');
+      return;
+    }
+    const sec = testForm.time_seconds ? Number(testForm.time_seconds) : parseDisplayToSeconds(testForm.time_display);
+    const category = testForm.test_category || 'periodik';
+    const catLabel = category === 'mingguan' ? 'Mingguan' : 'Periodik';
+    const athleteName = getAthleteName(testForm.athlete_id);
+    const payload = {
+      athlete_id: testForm.athlete_id,
+      test_category: category,
+      test_date: testForm.test_date || null,
+      test_type: testForm.test_type,
+      event_name: testForm.event_name,
+      time_display: testForm.time_display,
+      time_seconds: sec
+    };
+
+    try {
+      if (testForm.id) {
+        await updateTestResult(testForm.id, payload);
+        showAlert(
+          'success',
+          `Waktu **${testForm.time_display}** • **${testForm.event_name}** (${catLabel}) untuk **${athleteName}** berhasil diperbarui.`,
+          'Hasil Tes Diperbarui'
+        );
+      } else {
+        await createTestResult(payload);
+        showAlert(
+          'success',
+          `Waktu **${testForm.time_display}** • **${testForm.event_name}** (${catLabel}) untuk **${athleteName}** tersimpan.`,
+          'Hasil Tes Tersimpan'
+        );
+      }
+      setTestForm((f) => ({ ...f, id: null, time_display: '', time_seconds: '' }));
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, testForm.id ? 'Gagal Memperbarui Tes' : 'Gagal Menyimpan Tes');
+    }
+  };
+
+  const handleSaveBatchTests = async (payloads) => {
+    try {
+      await Promise.all(payloads.map((p) => createTestResult(p)));
+      const eventName = payloads[0]?.event_name || '';
+      showAlert(
+        'success',
+        `**${payloads.length} hasil tes** (${eventName}) dari Stopwatch berhasil disimpan ke riwayat.`,
+        'Hasil Stopwatch Tersimpan'
+      );
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menyimpan Hasil Stopwatch');
+    }
+  };
+
+  const handleDeleteTest = async (id) => {
+    const target = tests.find((t) => t.id === id);
+    try {
+      await deleteTestResult(id);
+      const info = target
+        ? `Hasil tes **${target.event_name}** (**${target.time_display}**) milik **${target.athletes?.name || 'atlet'}** dihapus.`
+        : 'Hasil tes berhasil dihapus.';
+      showAlert('success', info, 'Hasil Tes Dihapus');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menghapus Tes');
+    }
+  };
+
+  // Handler CRUD Nomor Tes & Gaya Renang
+  const handleAddEvent = async (payload) => {
+    try {
+      await createTestEvent(payload);
+      const jenis = payload.category === 'gaya' ? 'Gaya renang' : 'Nomor tes';
+      showAlert('success', `${jenis} **${payload.name}** berhasil ditambahkan.`, 'Berhasil Ditambahkan');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menambahkan');
+    }
+  };
+
+  const handleUpdateEvent = async (id, payload) => {
+    try {
+      await updateTestEvent(id, payload);
+      const jenis = payload.category === 'gaya' ? 'Gaya renang' : 'Nomor tes';
+      showAlert('success', `${jenis} **${payload.name}** berhasil diperbarui.`, 'Berhasil Diperbarui');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Memperbarui');
+    }
+  };
+
+  const handleDeleteEvent = async (id) => {
+    const target = testEvents.find((ev) => ev.id === id);
+    if (!window.confirm(`Hapus "${target?.name || 'data ini'}"?`)) return;
+    try {
+      await deleteTestEvent(id);
+      showAlert('success', `**${target?.name || 'Data'}** telah dihapus.`, 'Berhasil Dihapus');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menghapus');
+    }
+  };
+
+  if (view === 'landing') {
+    return (
+      <>
+        <GlobalAlert alert={alert} onClose={() => setAlert(null)} />
+        <LandingPage
+          onEnterLogin={() => setView('login')}
+          athleteCount={athletes.length}
+          totalVolume={totalVolume}
+          testCount={tests.length}
+        />
+      </>
+    );
+  }
+
+  if (view === 'login') {
+    return (
+      <>
+        <GlobalAlert alert={alert} onClose={() => setAlert(null)} />
+        <LoginPage
+          onLoginSuccess={handleLoginSuccess}
+          onBack={() => setView('landing')}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <GlobalAlert alert={alert} onClose={() => setAlert(null)} />
+      <DashboardLayout tab={tab} setTab={handleSetTab} onLogout={handleLogout}>
+        {errorMsg && (
+          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium">
+            {errorMsg}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-24 gap-3">
+            <div className="w-10 h-10 rounded-full border-4 border-sky-100 border-t-sky-600 animate-spin" />
+            <p className="text-sm font-bold text-slate-600">Memuat data...</p>
+          </div>
+        ) : (
+          <>
+            {tab === 'dashboard' && (
+              <DashboardTab
+                athletes={athletes}
+                logs={logs}
+                tests={tests}
+                totalVolume={totalVolume}
+                teamMonthlyData={teamMonthlyData}
+                setTab={handleSetTab}
+                onSelectAthleteProgress={(id) => {
+                  setSelectedAthleteId(id);
+                  handleSetTab('progress');
+                }}
+              />
+            )}
+            {tab === 'progress' && (
+              <ProgressTab
+                athletes={athletes}
+                logs={logs}
+                tests={tests}
+                testEvents={testEvents}
+                selectedAthleteId={selectedAthleteId}
+                setSelectedAthleteId={setSelectedAthleteId}
+              />
+            )}
+            {tab === 'athletes' && (
+              <AthletesTab
+                athletes={athletes}
+                athleteForm={athleteForm}
+                setAthleteForm={setAthleteForm}
+                onSaveAthlete={handleSaveAthlete}
+                onDeleteAthlete={handleDeleteAthlete}
+              />
+            )}
+            {tab === 'logs' && (
+              <TrainingLogsTab
+                athletes={athletes}
+                months={MONTHS}
+                logs={logs}
+                logForm={logForm}
+                setLogForm={setLogForm}
+                onAddLog={handleAddLog}
+                onDeleteLog={handleDeleteLog}
+              />
+            )}
+            {tab === 'tests' && (
+              <TestResultsTab
+                athletes={athletes}
+                tests={tests}
+                testEvents={testEvents}
+                testForm={testForm}
+                setTestForm={setTestForm}
+                onAddTest={handleAddTest}
+                onDeleteTest={handleDeleteTest}
+              />
+            )}
+            {tab === 'stopwatch' && (
+              <StopwatchTab
+                athletes={athletes}
+                testEvents={testEvents}
+                onSaveBatchTests={handleSaveBatchTests}
+                onShowAlert={showAlert}
+              />
+            )}
+            {tab === 'events' && (
+              <TestEventsTab
+                testEvents={testEvents}
+                onAddEvent={handleAddEvent}
+                onUpdateEvent={handleUpdateEvent}
+                onDeleteEvent={handleDeleteEvent}
+              />
+            )}
+            {tab === 'styles' && (
+              <StylesTab
+                testEvents={testEvents}
+                onAddEvent={handleAddEvent}
+                onUpdateEvent={handleUpdateEvent}
+                onDeleteEvent={handleDeleteEvent}
+              />
+            )}
+            {tab === 'profile' && (
+              <ProfileTab
+                athletes={athletes}
+                logs={logs}
+                tests={tests}
+                onLogout={handleLogout}
+              />
+            )}
+          </>
+        )}
+      </DashboardLayout>
+    </>
+  );
+}

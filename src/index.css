@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+:root {
+  --font-sans: "Instrument Sans", system-ui, sans-serif;
+  --font-display: "Barlow Condensed", system-ui, sans-serif;
+}
+
+@layer base {
+  html,
+  body,
+  button,
+  input,
+  select,
+  textarea,
+  .font-sans {
+    font-family: "Instrument Sans", system-ui, sans-serif !important;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: "Barlow Condensed", system-ui, sans-serif;
+    letter-spacing: 0.02em;
+  }
+}
