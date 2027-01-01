@@ -1,9 +1,41 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Waves, Lock, User, ArrowLeft, ShieldCheck,
   Eye, EyeOff, ArrowRight, CheckCircle2,
   Monitor, Smartphone
 } from 'lucide-react';
+import { getSavedCoachTeams } from './ProfileTab';
+
+function getStoredCoachAuth() {
+  try {
+    const keys = [
+      'swimpulse_coach_profile',
+      'coachProfile',
+      'coach_profile',
+      'swimpulse_profile'
+    ];
+    for (const key of keys) {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            username: parsed.username || parsed.user || 'admin',
+            password: parsed.password || parsed.pass || 'swimpulse2026',
+            name: parsed.name || parsed.fullName || parsed.coachName || 'Coach'
+          };
+        }
+      }
+    }
+  } catch {
+    // ignore JSON error
+  }
+  return {
+    username: 'admin',
+    password: 'swimpulse2026',
+    name: 'Coach'
+  };
+}
 
 export default function LoginPage({ onLoginSuccess, onBack }) {
   const [username, setUsername] = useState('');
@@ -11,13 +43,32 @@ export default function LoginPage({ onLoginSuccess, onBack }) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
+  const coachAuth = useMemo(() => getStoredCoachAuth(), []);
+  const coachTeams = useMemo(() => {
+    try {
+      return getSavedCoachTeams?.() || [];
+    } catch {
+      return [];
+    }
+  }, []);
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (username.trim() === 'admin' && password === 'swimpulse2026') {
+    const inputUser = username.trim();
+
+    const validDefault = inputUser === 'admin' && password === 'swimpulse2026';
+    const validCustom =
+      inputUser === coachAuth.username && password === coachAuth.password;
+
+    if (validCustom || validDefault) {
       setError('');
       onLoginSuccess();
     } else {
-      setError('Username atau password salah. (Default: admin / swimpulse2026)');
+      setError(
+        `Username atau password salah. (Default: ${coachAuth.username} / ${
+          coachAuth.username === 'admin' ? 'swimpulse2026' : 'password profil coach'
+        })`
+      );
     }
   };
 
@@ -28,7 +79,7 @@ export default function LoginPage({ onLoginSuccess, onBack }) {
       <ShieldCheck className="w-80 h-80 text-sky-600/[0.03] absolute -top-20 -left-20 rotate-12 pointer-events-none" />
 
       <div className="w-full max-w-4xl bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 relative z-10">
-        {/* PANEL KIRI: INFO SOLID BIRU (Tampil Penuh di Desktop, Ringkas di Android) */}
+        {/* PANEL KIRI: INFO SOLID BIRU */}
         <div className="lg:col-span-5 bg-sky-600 text-white p-6 sm:p-8 flex flex-col justify-between relative overflow-hidden">
           <Waves className="w-64 h-64 text-white opacity-[0.08] absolute -right-12 -bottom-12 pointer-events-none" />
 
@@ -62,13 +113,26 @@ export default function LoginPage({ onLoginSuccess, onBack }) {
             <p className="text-xs sm:text-sm text-sky-100 mt-3 leading-relaxed">
               Kelola data atlet, catat volume latihan harian, dan evaluasi hasil tes renang dari satu dashboard yang sinkron.
             </p>
+
+            {coachTeams.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {coachTeams.map((team) => (
+                  <span
+                    key={team}
+                    className="px-2.5 py-1 rounded-full bg-sky-700/80 border border-sky-400/50 text-[10px] font-black uppercase tracking-wide text-amber-200"
+                  >
+                    Tim: {team}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Info Tambahan (Tampil di Desktop) */}
           <div className="hidden lg:block relative z-10 space-y-3 pt-8 border-t border-sky-500 mt-8">
             <div className="flex items-center gap-2 text-xs font-semibold text-white">
               <CheckCircle2 className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>Data tersinkronisasi real-time</span>
+              <span>Sinkron dengan Profil Coach ({coachAuth.name})</span>
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-700 text-white text-[11px] font-bold border border-sky-500">
@@ -87,13 +151,13 @@ export default function LoginPage({ onLoginSuccess, onBack }) {
         <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-center">
           <div className="mb-6">
             <span className="inline-block px-3 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-extrabold uppercase tracking-wider mb-2">
-              Portal Akses
+              Portal Akses Coach
             </span>
             <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
               Login ke Dashboard
             </h3>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Masukkan username dan password akun Anda untuk melanjutkan.
+              Masukkan username dan password akun coach Anda untuk melanjutkan.
             </p>
           </div>
 
@@ -158,9 +222,9 @@ export default function LoginPage({ onLoginSuccess, onBack }) {
           <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500">
             <span>Akun default:</span>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 font-semibold text-slate-700">
-              <span>admin</span>
+              <span>{coachAuth.username}</span>
               <span className="text-slate-400">/</span>
-              <span>swimpulse2026</span>
+              <span>{coachAuth.username === 'admin' ? 'swimpulse2026' : '••••••'}</span>
             </div>
           </div>
         </div>
