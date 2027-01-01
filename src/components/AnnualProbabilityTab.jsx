@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   CalendarRange, Upload, Download, Search, Trophy,
   ShieldCheck, Medal, BarChart3, Waves, Activity,
@@ -91,7 +91,8 @@ export default function AnnualProbabilityTab({
     return sorted.length > 0 ? sorted : [new Date().getFullYear()];
   }, [annualProbabilities]);
 
-  const [selectedYear, setSelectedYear] = useState(availableYears[0] || 2026);
+  // Multi-select tahun (bisa pilih 1, 2, 3, atau lebih tanpa batas)
+  const [selectedYears, setSelectedYears] = useState([availableYears[0] || new Date().getFullYear()]);
   const [selectedClass, setSelectedClass] = useState('Semua');
   const [filterGender, setFilterGender] = useState('Semua');
   const [selectedEvent, setSelectedEvent] = useState('Semua');
@@ -99,9 +100,45 @@ export default function AnnualProbabilityTab({
   const [chartStyle, setChartStyle] = useState('lane');
   const [importing, setImporting] = useState(false);
 
-  const activeYear = availableYears.includes(Number(selectedYear))
-    ? Number(selectedYear)
-    : availableYears[0];
+  // Sinkronkan tahun yang terpilih saat data baru selesai di-load / di-import
+  useEffect(() => {
+    setSelectedYears((prev) => {
+      const valid = prev.filter((y) => availableYears.includes(Number(y)));
+      return valid.length > 0 ? valid : [availableYears[0]];
+    });
+  }, [availableYears]);
+
+  const activeYears = useMemo(() => {
+    const valid = selectedYears.filter((y) => availableYears.includes(Number(y)));
+    return (valid.length > 0 ? valid : [availableYears[0]]).sort((a, b) => a - b);
+  }, [selectedYears, availableYears]);
+
+  const activeYearsLabel = useMemo(() => {
+    if (activeYears.length === availableYears.length && availableYears.length > 1) {
+      return `Semua Tahun (${activeYears[0]}–${activeYears[activeYears.length - 1]})`;
+    }
+    if (activeYears.length === 1) return `${activeYears[0]}`;
+    return activeYears.join(', ');
+  }, [activeYears, availableYears]);
+
+  const toggleYear = (yr) => {
+    const numYear = Number(yr);
+    setSelectedEvent('Semua');
+    setSelectedYears((prev) => {
+      const exists = prev.includes(numYear);
+      if (exists) {
+        // Minimal 1 tahun harus tetap aktif
+        if (prev.length === 1) return prev;
+        return prev.filter((y) => y !== numYear);
+      }
+      return [...prev, numYear].sort((a, b) => a - b);
+    });
+  };
+
+  const handleSelectAllYears = () => {
+    setSelectedEvent('Semua');
+    setSelectedYears([...availableYears].sort((a, b) => a - b));
+  };
 
   const handleImportFile = async (e) => {
     const file = e.target.files?.[0];
@@ -118,7 +155,10 @@ export default function AnnualProbabilityTab({
       }
 
       await onBulkImport(rows);
-      setSelectedYear(rows[0].year);
+      const importedYears = Array.from(new Set(rows.map((r) => Number(r.year)).filter(Boolean))).sort((a, b) => a - b);
+      if (importedYears.length > 0) {
+        setSelectedYears(importedYears);
+      }
     } catch (err) {
       onShowAlert?.('error', err.message || 'Gagal membaca file.', 'Import Error');
     } finally {
@@ -127,9 +167,11 @@ export default function AnnualProbabilityTab({
     }
   };
 
+  // Gabungkan semua data dari tahun-tahun yang sedang dipilih
   const yearData = useMemo(() => {
-    return annualProbabilities.filter((d) => Number(d.year) === Number(activeYear));
-  }, [annualProbabilities, activeYear]);
+    const yearSet = new Set(activeYears.map(Number));
+    return annualProbabilities.filter((d) => yearSet.has(Number(d.year)));
+  }, [annualProbabilities, activeYears]);
 
   const eventOptions = useMemo(() => {
     const set = new Set();
@@ -159,7 +201,7 @@ export default function AnnualProbabilityTab({
           bestMap.set(key, {
             id: `ours-${t.id}`,
             source: 'ours',
-            year: activeYear,
+            year: 'PB',
             competition: 'PB Tim Kita',
             event_name: t.event_name.trim(),
             classification: cls,
@@ -174,7 +216,7 @@ export default function AnnualProbabilityTab({
       });
     });
     return Array.from(bestMap.values());
-  }, [athletes, tests, selectedClass, activeYear]);
+  }, [athletes, tests, selectedClass]);
 
   const groupedData = useMemo(() => {
     const q = searchQuery.toLowerCase();
@@ -209,6 +251,7 @@ export default function AnnualProbabilityTab({
         item.athlete_name.toLowerCase().includes(q) ||
         String(item.region || '').toLowerCase().includes(q) ||
         String(item.competition || '').toLowerCase().includes(q) ||
+        String(item.year || '').toLowerCase().includes(q) ||
         item.event_name.toLowerCase().includes(q);
       return matchGender && matchEvent && matchSearch;
     });
@@ -223,12 +266,12 @@ export default function AnnualProbabilityTab({
           event_name: item.event_name,
           classification: cls,
           gender: item.gender || 'Pa',
-          competition: item.source === 'outside' ? item.competition : null,
+          competitions: new Set(),
           items: []
         };
       }
-      if (!groups[key].competition && item.source === 'outside' && item.competition) {
-        groups[key].competition = item.competition;
+      if (item.source === 'outside' && item.competition) {
+        groups[key].competitions.add(item.competition);
       }
       groups[key].items.push(item);
     });
@@ -242,8 +285,10 @@ export default function AnnualProbabilityTab({
           rank: idx + 1,
           gap: item.time_seconds - fastest
         }));
+        const compList = Array.from(group.competitions);
         return {
           ...group,
+          competition: compList.length > 0 ? compList.join(' • ') : null,
           items: rankedItems,
           fastestTime: fastest,
           ourAthletes: rankedItems.filter((i) => i.source === 'ours')
@@ -265,10 +310,10 @@ export default function AnnualProbabilityTab({
             </div>
             <div>
               <h2 className="text-2xl font-black tracking-tight text-white">
-                Probability Tahunan — {activeYear}
+                Probability Tahunan — {activeYearsLabel}
               </h2>
               <p className="text-xs sm:text-sm text-sky-100 mt-0.5">
-                Arsip &amp; perbandingan lintas klasifikasi per tahun. Import file Excel/CSV sekali klik untuk langsung menghitung peluang atlet kita.
+                Pilih satu atau lebih tahun sekaligus untuk menggabungkan data, mengomparasi catatan waktu, dan menghitung probability baru secara otomatis.
               </p>
             </div>
           </div>
@@ -303,28 +348,41 @@ export default function AnnualProbabilityTab({
         </div>
       </div>
 
-      {/* PILIHAN TAHUN & INFO DATA */}
+      {/* PILIHAN MULTI-TAHUN & INFO DATA */}
       <div className="bg-white border border-slate-200 rounded-3xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider mr-1">
-            Tahun:
+            Pilih Tahun:
           </span>
+
+          {availableYears.length > 1 && (
+            <button
+              type="button"
+              onClick={handleSelectAllYears}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
+                activeYears.length === availableYears.length
+                  ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Semua
+            </button>
+          )}
+
           {availableYears.map((yr) => {
-            const active = Number(activeYear) === Number(yr);
+            const active = activeYears.includes(Number(yr));
             return (
               <button
                 key={yr}
                 type="button"
-                onClick={() => {
-                  setSelectedYear(yr);
-                  setSelectedEvent('Semua');
-                }}
-                className={`px-4 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
+                onClick={() => toggleYear(yr)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
                   active
                     ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50 hover:text-sky-700'
                 }`}
               >
+                {active && <CheckCircle2 className="w-3.5 h-3.5" />}
                 {yr}
               </button>
             );
@@ -333,7 +391,9 @@ export default function AnnualProbabilityTab({
 
         <div className="flex items-center gap-2 text-[11px] font-bold text-slate-500">
           <FileSpreadsheet className="w-4 h-4 text-sky-600 shrink-0" />
-          <span>{yearData.length} data arsip di tahun {activeYear}</span>
+          <span>
+            {yearData.length} data arsip dari {activeYears.length} tahun dipilih
+          </span>
         </div>
       </div>
 
@@ -387,10 +447,10 @@ export default function AnnualProbabilityTab({
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Cari nama, daerah, atau kejuaraan..."
+              placeholder="Cari nama, daerah, tahun, atau kejuaraan..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full sm:w-60 min-h-[40px] pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-600 focus:bg-white"
+              className="w-full sm:w-64 min-h-[40px] pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-600 focus:bg-white"
             />
           </div>
 
@@ -456,7 +516,7 @@ export default function AnnualProbabilityTab({
         <div className="bg-white border border-slate-200 rounded-3xl p-12 text-center shadow-sm space-y-3">
           <Trophy className="w-10 h-10 text-slate-300 mx-auto" />
           <h3 className="text-base font-black text-slate-800">
-            Belum ada data arsip untuk tahun {activeYear}
+            Belum ada data arsip untuk {activeYearsLabel}
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
             Klik <strong>Template Excel</strong> untuk mengunduh format file rapi siap Excel, isi datanya, lalu klik <strong>Import Data</strong>.
@@ -466,7 +526,7 @@ export default function AnnualProbabilityTab({
         <div className="space-y-6">
           {groupedData.map((group) => {
             const chartData = group.items.map((i) => ({
-              name: `${i.athlete_name.split(' ')[0]} (${i.source === 'ours' ? 'Kita' : i.region})`,
+              name: `${i.athlete_name.split(' ')[0]} (${i.source === 'ours' ? 'Kita' : `${i.region} '${String(i.year).slice(-2)}`})`,
               seconds: Number(i.time_seconds.toFixed(2)),
               source: i.source,
               display: i.time_display
@@ -499,14 +559,14 @@ export default function AnnualProbabilityTab({
                       {group.gender === 'Pi' ? 'Putri' : 'Putra'}
                     </span>
                     {group.competition && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-white text-slate-600 border border-slate-200">
-                        <CheckCircle2 className="w-3 h-3 text-sky-600" />
-                        {group.competition}
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-white text-slate-600 border border-slate-200 max-w-xs truncate">
+                        <CheckCircle2 className="w-3 h-3 text-sky-600 shrink-0" />
+                        <span className="truncate">{group.competition}</span>
                       </span>
                     )}
                   </div>
                   <span className="text-xs font-bold text-slate-500">
-                    {activeYear} • {group.items.length} atlet ({group.ourAthletes.length} atlet kita)
+                    {activeYearsLabel} • {group.items.length} atlet ({group.ourAthletes.length} atlet kita)
                   </span>
                 </div>
 
@@ -544,7 +604,7 @@ export default function AnnualProbabilityTab({
                                 <span className="font-black text-slate-900 truncate">
                                   {item.athlete_name}{' '}
                                   <span className={`font-bold ${isOurs ? 'text-sky-700' : 'text-slate-500'}`}>
-                                    ({isOurs ? 'KITA' : item.region})
+                                    ({isOurs ? 'KITA' : `${item.region} • ${item.year}`})
                                   </span>
                                 </span>
                                 <span className="font-black text-slate-900 shrink-0 ml-2">
@@ -638,6 +698,11 @@ export default function AnnualProbabilityTab({
                               <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-black border ${isOurs ? 'bg-sky-600 text-white border-sky-600' : 'bg-slate-100 text-slate-700 border-slate-200'}`}>
                                 {item.region}
                               </span>
+                              {!isOurs && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-black bg-sky-50 text-sky-700 border border-sky-200">
+                                  {item.year}
+                                </span>
+                              )}
                             </div>
                             <p className="text-sm font-black text-slate-900 truncate">{item.athlete_name}</p>
                             {item.notes && <p className="text-[11px] text-slate-500">{item.notes}</p>}
@@ -675,6 +740,7 @@ export default function AnnualProbabilityTab({
                     <thead>
                       <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
                         <th className="py-3 px-5">Rank</th>
+                        <th className="py-3 px-4">Tahun</th>
                         <th className="py-3 px-4">Nama Atlet</th>
                         <th className="py-3 px-4">Asal</th>
                         <th className="py-3 px-4">Waktu</th>
@@ -692,6 +758,11 @@ export default function AnnualProbabilityTab({
                               <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold border ${badge.className}`}>
                                 {item.rank <= 3 && <Medal className={`w-3.5 h-3.5 ${badge.iconColor}`} />}
                                 {badge.label}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-black border ${isOurs ? 'bg-sky-600 text-white border-sky-600' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
+                                {isOurs ? 'PB' : item.year}
                               </span>
                             </td>
                             <td className="py-3.5 px-4">
@@ -734,12 +805,12 @@ export default function AnnualProbabilityTab({
                   </table>
                 </div>
 
-                {/* ESTIMASI PROBABILITY ATLET KITA VS TAHUN INI */}
+                {/* ESTIMASI PROBABILITY BARU ATLET KITA VS GABUNGAN TAHUN TERPILIH */}
                 <div className="p-4 sm:p-5 bg-slate-50/50 space-y-3">
                   <div className="flex items-center gap-2">
                     <Target className="w-4 h-4 text-sky-600" />
                     <h4 className="text-sm font-black text-slate-900">
-                      Estimasi Peluang Atlet Kita vs Data {activeYear}
+                      Estimasi Probability Baru vs Gabungan {activeYearsLabel}
                     </h4>
                   </div>
 
@@ -770,7 +841,7 @@ export default function AnnualProbabilityTab({
                                 <div>
                                   <p className="text-sm font-black text-slate-900">{our.athlete_name}</p>
                                   <p className="text-[11px] font-bold text-slate-500">
-                                    PB: {our.time_display} • Rank #{our.rank} {our.gap > 0 ? `(+${our.gap.toFixed(2)}s)` : '(tercepat)'}
+                                    PB: {our.time_display} • Rank #{our.rank} dari {group.items.length} data {our.gap > 0 ? `(+${our.gap.toFixed(2)}s)` : '(tercepat)'}
                                   </p>
                                 </div>
                               </div>
