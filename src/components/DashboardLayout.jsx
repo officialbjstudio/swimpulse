@@ -10,6 +10,7 @@ import {
   Trophy,
   CalendarRange,
   Layers,
+  Tags,
   Waves,
   LogOut,
   User
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
   { id: 'comparisons', label: 'Komper / Probability', shortLabel: 'Komper', icon: Trophy },
   { id: 'annual_prob', label: 'Probability Tahunan', shortLabel: 'Tahunan', icon: CalendarRange },
   { id: 'stopwatch', label: 'Stopwatch', shortLabel: 'Timer', icon: Gauge },
+  { id: 'test_categories', label: 'Kategori Tes', shortLabel: 'Kategori', icon: Tags },
   { id: 'events', label: 'Nomor Tes', shortLabel: 'Nomor', icon: Layers },
   { id: 'styles', label: 'Gaya Renang', shortLabel: 'Gaya', icon: Waves },
   { id: 'profile', label: 'Profil Pelatih', shortLabel: 'Profil', icon: User },

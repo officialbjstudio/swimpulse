@@ -1,8 +1,12 @@
 import React, { useState, useMemo, useRef } from 'react';
 import {
   Save, X, Edit2, Trash2, Users, Search, Filter,
-  UserPlus, ShieldCheck, Award, Camera
+  UserPlus, ShieldCheck, Award, Camera, Upload, Download
 } from 'lucide-react';
+import {
+  downloadAthleteTemplate,
+  parseAthleteCSV
+} from '../utils/athleteTemplate';
 
 function getClassificationBadgeColor(code) {
   const clean = String(code || '').trim().toUpperCase();
@@ -12,17 +16,26 @@ function getClassificationBadgeColor(code) {
   return 'bg-sky-50 text-sky-700 border-sky-200';
 }
 
+function formatUpperName(name) {
+  return String(name || '').trim().toUpperCase();
+}
+
 export default function AthletesTab({
   athletes,
   classifications = [],
   athleteForm,
   setAthleteForm,
   onSaveAthlete,
-  onDeleteAthlete
+  onDeleteAthlete,
+  onDeleteAllAthletes,
+  onBulkImportAthletes,
+  onShowAlert
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterClass, setFilterClass] = useState('Semua');
+  const [importing, setImporting] = useState(false);
   const fileInputRef = useRef(null);
+  const importInputRef = useRef(null);
 
   const sortedClassifications = useMemo(() => {
     return [...classifications].sort((a, b) =>
@@ -51,7 +64,7 @@ export default function AthletesTab({
 
   const filteredAthletes = useMemo(() => {
     return athletes.filter((a) => {
-      const matchName = a.name.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchName = String(a.name || '').toLowerCase().includes(searchQuery.toLowerCase());
       const matchClass = filterClass === 'Semua' || a.classification === filterClass;
       return matchName && matchClass;
     });
@@ -63,6 +76,39 @@ export default function AthletesTab({
   const selectedClassDesc = getClassificationDesc(athleteForm.classification);
 
   const previewUrl = athleteForm.photo_preview || athleteForm.photo_url || '';
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setImporting(true);
+    try {
+      const text = await file.text();
+      const { rows, error } = parseAthleteCSV(text);
+
+      if (error) {
+        onShowAlert?.('warning', error, 'Import Gagal');
+        return;
+      }
+
+      // Paksa semua nama atlet jadi HURUF BESAR saat import
+      const normalizedRows = rows.map((r) => ({
+        ...r,
+        name: formatUpperName(r.name)
+      }));
+
+      if (onBulkImportAthletes) {
+        await onBulkImportAthletes(normalizedRows);
+      } else {
+        onShowAlert?.('info', `Berhasil membaca ${normalizedRows.length} atlet dari file, namun handler simpan massal belum dihubungkan.`, 'Siap Import');
+      }
+    } catch (err) {
+      onShowAlert?.('error', err.message || 'Gagal membaca file.', 'Import Error');
+    } finally {
+      setImporting(false);
+      if (importInputRef.current) importInputRef.current.value = '';
+    }
+  };
 
   const handlePhotoChange = (e) => {
     const file = e.target.files?.[0];
@@ -102,7 +148,7 @@ export default function AthletesTab({
     if (fileInputRef.current) fileInputRef.current.value = '';
     setAthleteForm({
       id: a.id,
-      name: a.name,
+      name: formatUpperName(a.name),
       gender: a.gender || '',
       classification: a.classification || '',
       photo_url: a.photo_url || '',
@@ -114,7 +160,7 @@ export default function AthletesTab({
 
   return (
     <div className="space-y-5">
-      {/* HEADER BIRU SOLID */}
+      {/* HEADER BIRU SOLID — BERSIH (JUDUL + STATISTIK) */}
       <div className="relative overflow-hidden bg-sky-600 text-white rounded-3xl p-5 sm:p-6 shadow-sm">
         <Users className="absolute -right-8 -bottom-10 w-44 h-44 text-white opacity-[0.08] pointer-events-none" />
 
@@ -128,7 +174,7 @@ export default function AthletesTab({
                 Kelola Data Atlet
               </h2>
               <p className="text-xs sm:text-sm text-sky-100 mt-0.5">
-                Tambah, ubah klasifikasi, foto profil, atau hapus data atlet renang.
+                Tambah manual, import massal via Excel/CSV, ubah klasifikasi, atau hapus data atlet.
               </p>
             </div>
           </div>
@@ -241,15 +287,15 @@ export default function AthletesTab({
           <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 items-end">
             <div className="sm:col-span-2 lg:col-span-5">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Nama Lengkap
+                Nama Lengkap (Otomatis HURUF BESAR)
               </label>
               <input
                 type="text"
                 required
                 value={athleteForm.name}
-                onChange={(e) => setAthleteForm({ ...athleteForm, name: e.target.value })}
-                className="w-full min-h-[46px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-600 focus:bg-white transition"
-                placeholder="Contoh: Budi Santoso"
+                onChange={(e) => setAthleteForm({ ...athleteForm, name: e.target.value.toUpperCase() })}
+                className="w-full min-h-[46px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-600 focus:bg-white transition"
+                placeholder="CONTOH: BUDI SANTOSO"
               />
             </div>
 
@@ -315,31 +361,74 @@ export default function AthletesTab({
 
       {/* DAFTAR ATLET (BAWAH — FULL WIDTH) */}
       <div className="bg-white border border-slate-200 rounded-3xl shadow-sm overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 border border-sky-200 flex items-center justify-center shrink-0">
-              <Award className="w-5 h-5" />
+        <div className="p-4 sm:p-5 border-b border-slate-100 space-y-3.5">
+          {/* BARIS 1: JUDUL & TOMBOL AKSI MASSAL (TEMPLATE, IMPORT, HAPUS SEMUA) */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 border border-sky-200 flex items-center justify-center shrink-0">
+                <Award className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900">Daftar Atlet</h3>
+                <p className="text-xs text-slate-500">
+                  <span className="font-bold text-slate-800">{filteredAthletes.length}</span> dari {athletes.length} atlet
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-base font-black text-slate-900">Daftar Atlet</h3>
-              <p className="text-xs text-slate-500">
-                <span className="font-bold text-slate-800">{filteredAthletes.length}</span> dari {athletes.length} atlet
-              </p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => downloadAthleteTemplate()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-extrabold transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Template Excel
+              </button>
+
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".csv,.xls,text/csv,application/vnd.ms-excel"
+                onChange={handleImportFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => importInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition cursor-pointer disabled:opacity-60"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {importing ? 'Mengimport...' : 'Import Atlet'}
+              </button>
+
+              {athletes.length > 0 && onDeleteAllAthletes && (
+                <button
+                  type="button"
+                  onClick={onDeleteAllAthletes}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-extrabold transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Hapus Semua
+                </button>
+              )}
             </div>
           </div>
 
+          {/* BARIS 2: PENCARIAN & FILTER KELAS */}
           <div className="flex flex-col sm:flex-row gap-2">
-            <div className="relative">
+            <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder="Cari nama atlet..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full sm:w-52 min-h-[40px] pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-600 focus:bg-white"
+                className="w-full min-h-[40px] pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-600 focus:bg-white"
               />
             </div>
-            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 min-h-[40px]">
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 min-h-[40px] sm:min-w-[200px]">
               <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               <select
                 value={filterClass}
@@ -363,13 +452,14 @@ export default function AthletesTab({
         <div className="divide-y divide-slate-100 lg:hidden">
           {filteredAthletes.map((a) => {
             const desc = getClassificationDesc(a.classification);
+            const upperName = formatUpperName(a.name);
             return (
               <div key={a.id} className="p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   {a.photo_url ? (
                     <img
                       src={a.photo_url}
-                      alt={a.name}
+                      alt={upperName}
                       className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
                     />
                   ) : (
@@ -378,11 +468,11 @@ export default function AthletesTab({
                         a.gender === 'Pi' ? 'bg-pink-500' : 'bg-sky-600'
                       }`}
                     >
-                      {a.name.charAt(0).toUpperCase()}
+                      {upperName.charAt(0)}
                     </div>
                   )}
                   <div className="min-w-0">
-                    <p className="text-sm font-extrabold text-slate-900 truncate">{a.name}</p>
+                    <p className="text-sm font-extrabold text-slate-900 truncate">{upperName}</p>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
@@ -447,6 +537,7 @@ export default function AthletesTab({
             <tbody className="divide-y divide-slate-100 text-sm">
               {filteredAthletes.map((a) => {
                 const desc = getClassificationDesc(a.classification);
+                const upperName = formatUpperName(a.name);
                 return (
                   <tr key={a.id} className="hover:bg-slate-50 transition-colors">
                     <td className="py-3.5 px-5">
@@ -454,7 +545,7 @@ export default function AthletesTab({
                         {a.photo_url ? (
                           <img
                             src={a.photo_url}
-                            alt={a.name}
+                            alt={upperName}
                             className="w-10 h-10 rounded-xl object-cover border border-slate-200 shrink-0"
                           />
                         ) : (
@@ -463,10 +554,10 @@ export default function AthletesTab({
                               a.gender === 'Pi' ? 'bg-pink-500' : 'bg-sky-600'
                             }`}
                           >
-                            {a.name.charAt(0).toUpperCase()}
+                            {upperName.charAt(0)}
                           </div>
                         )}
-                        <span className="font-bold text-slate-900">{a.name}</span>
+                        <span className="font-bold text-slate-900">{upperName}</span>
                       </div>
                     </td>
                     <td className="py-3.5 px-4">

@@ -1,9 +1,18 @@
-import React, { useState, useMemo } from 'react';
-import { Timer, Trash2, Save, Filter, Flame, Calendar, Pencil, X } from 'lucide-react';
+import React, { useState, useMemo, useRef } from 'react';
+import {
+  Timer, Trash2, Save, Filter, Flame, Calendar, Pencil, X,
+  Download, Upload, FileSpreadsheet, FileText
+} from 'lucide-react';
+import {
+  downloadTestResultsTemplate,
+  exportTestResultsToExcel,
+  parseTestResultsFile
+} from '../utils/testResultsTemplate';
+import { exportTestResultsToPDF } from '../utils/testResultsPdf';
 
 const BULAN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-function buildSessionLabel(dateStr, category) {
+function buildSessionLabel(dateStr, categorySlug) {
   if (!dateStr) return '';
   const parts = dateStr.split('-');
   if (parts.length !== 3) return '';
@@ -13,7 +22,7 @@ function buildSessionLabel(dateStr, category) {
   const monthName = BULAN_PENDEK[monthIdx] || '';
   if (!monthName || !day) return '';
 
-  if (category === 'mingguan') {
+  if (String(categorySlug || '').toLowerCase().includes('minggu')) {
     const weekOfMonth = Math.ceil(day / 7);
     const shortYear = year.slice(-2);
     return `${monthName} ${shortYear} • M${weekOfMonth}`;
@@ -28,17 +37,50 @@ function formatDateID(dateStr) {
   return `${parts[2]}-${parts[1]}-${parts[0]}`;
 }
 
+function getCategoryBadgeClass(slug) {
+  const s = String(slug || '').toLowerCase();
+  if (s.includes('minggu')) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  if (s.includes('periodik')) return 'bg-violet-50 text-violet-700 border-violet-200';
+  if (s.includes('try') || s.includes('simulasi')) return 'bg-amber-50 text-amber-700 border-amber-200';
+  if (s.includes('kejuaraan') || s.includes('lomba')) return 'bg-rose-50 text-rose-700 border-rose-200';
+  return 'bg-sky-50 text-sky-700 border-sky-200';
+}
+
 export default function TestResultsTab({
   athletes,
   tests,
   testEvents = [],
+  testCategories = [],
   testForm,
   setTestForm,
   onAddTest,
-  onDeleteTest
+  onDeleteTest,
+  onBulkImportTests,
+  onShowAlert
 }) {
   const [filterCategory, setFilterCategory] = useState('Semua');
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef(null);
   const isEditing = Boolean(testForm.id);
+
+  // Sinkronisasi daftar kategori tes (fallback bawaan jika DB masih kosong)
+  const categoryOptions = useMemo(() => {
+    if (Array.isArray(testCategories) && testCategories.length > 0) {
+      return testCategories;
+    }
+    return [
+      { id: 'default-periodik', name: 'Tes Periodik', slug: 'periodik' },
+      { id: 'default-mingguan', name: 'Tes Mingguan', slug: 'mingguan' }
+    ];
+  }, [testCategories]);
+
+  const getCategoryLabel = (slug) => {
+    const cleanSlug = String(slug || 'periodik').trim().toLowerCase();
+    const found = categoryOptions.find((c) => String(c.slug).toLowerCase() === cleanSlug);
+    if (found) return found.name;
+    // Fallback rapi kalau kategori lama sudah dihapus dari master
+    return cleanSlug.replace(/_/g, ' ');
+  };
 
   const filteredTests = useMemo(() => {
     const list = [...tests].reverse();
@@ -46,8 +88,17 @@ export default function TestResultsTab({
     return list.filter((t) => (t.test_category || 'periodik') === filterCategory);
   }, [tests, filterCategory]);
 
-  const totalPeriodik = tests.filter((t) => (t.test_category || 'periodik') === 'periodik').length;
-  const totalMingguan = tests.filter((t) => t.test_category === 'mingguan').length;
+  const filterLabel =
+    filterCategory === 'Semua' ? 'Semua Kategori' : getCategoryLabel(filterCategory);
+
+  const statCat1 = categoryOptions[0];
+  const statCat2 = categoryOptions[1];
+  const totalCat1 = statCat1
+    ? tests.filter((t) => (t.test_category || 'periodik') === statCat1.slug).length
+    : 0;
+  const totalCat2 = statCat2
+    ? tests.filter((t) => (t.test_category || 'periodik') === statCat2.slug).length
+    : 0;
 
   const eventOptions = useMemo(() => {
     if (testEvents.length > 0) return testEvents.map((e) => e.name);
@@ -57,8 +108,30 @@ export default function TestResultsTab({
     ];
   }, [testEvents]);
 
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImporting(true);
+    try {
+      const text = await file.text();
+      const { rows, skipped, error } = parseTestResultsFile(text, athletes);
+      if (error) {
+        onShowAlert?.('warning', error, 'Import Gagal');
+        return;
+      }
+      if (onBulkImportTests) {
+        await onBulkImportTests(rows, skipped);
+      }
+    } catch (err) {
+      onShowAlert?.('error', err.message || 'Gagal membaca file.', 'Import Error');
+    } finally {
+      setImporting(false);
+      if (importInputRef.current) importInputRef.current.value = '';
+    }
+  };
+
   const handleDateChange = (nextDate) => {
-    const autoLabel = buildSessionLabel(nextDate, testForm.test_category || 'periodik');
+    const autoLabel = buildSessionLabel(nextDate, testForm.test_category || categoryOptions[0]?.slug || 'periodik');
     setTestForm((prev) => ({
       ...prev,
       test_date: nextDate,
@@ -79,7 +152,7 @@ export default function TestResultsTab({
     setTestForm({
       id: t.id,
       athlete_id: t.athlete_id,
-      test_category: t.test_category || 'periodik',
+      test_category: t.test_category || categoryOptions[0]?.slug || 'periodik',
       test_date: t.test_date || '',
       test_type: t.test_type || '',
       event_name: t.event_name || '',
@@ -91,12 +164,13 @@ export default function TestResultsTab({
 
   const handleCancelEdit = () => {
     const today = new Date().toISOString().split('T')[0];
+    const defaultSlug = categoryOptions[0]?.slug || 'periodik';
     setTestForm((prev) => ({
       id: null,
       athlete_id: prev.athlete_id || athletes[0]?.id || '',
-      test_category: 'periodik',
+      test_category: defaultSlug,
       test_date: today,
-      test_type: buildSessionLabel(today, 'periodik'),
+      test_type: buildSessionLabel(today, defaultSlug),
       event_name: eventOptions[0] || '150 FR',
       time_display: '',
       time_seconds: ''
@@ -119,7 +193,7 @@ export default function TestResultsTab({
                 Hasil Time Trial
               </h2>
               <p className="text-xs sm:text-sm text-sky-100 mt-0.5">
-                Catat hasil tes waktu periodik &amp; mingguan serta pantau riwayat atlet.
+                Catat hasil tes waktu, import massal, serta export ke Excel / PDF.
               </p>
             </div>
           </div>
@@ -129,14 +203,22 @@ export default function TestResultsTab({
               <p className="text-[10px] font-extrabold uppercase text-sky-100">Total Tes</p>
               <p className="text-2xl font-black text-white mt-0.5">{tests.length}</p>
             </div>
-            <div className="bg-sky-700 border border-sky-500 rounded-2xl p-3 text-center">
-              <p className="text-[10px] font-extrabold uppercase text-amber-300">Periodik</p>
-              <p className="text-2xl font-black text-white mt-0.5">{totalPeriodik}</p>
-            </div>
-            <div className="bg-sky-700 border border-sky-500 rounded-2xl p-3 text-center">
-              <p className="text-[10px] font-extrabold uppercase text-emerald-200">Mingguan</p>
-              <p className="text-2xl font-black text-white mt-0.5">{totalMingguan}</p>
-            </div>
+            {statCat1 && (
+              <div className="bg-sky-700 border border-sky-500 rounded-2xl p-3 text-center">
+                <p className="text-[10px] font-extrabold uppercase text-amber-300 truncate">
+                  {statCat1.name.replace(/^tes\s+/i, '')}
+                </p>
+                <p className="text-2xl font-black text-white mt-0.5">{totalCat1}</p>
+              </div>
+            )}
+            {statCat2 && (
+              <div className="bg-sky-700 border border-sky-500 rounded-2xl p-3 text-center">
+                <p className="text-[10px] font-extrabold uppercase text-emerald-200 truncate">
+                  {statCat2.name.replace(/^tes\s+/i, '')}
+                </p>
+                <p className="text-2xl font-black text-white mt-0.5">{totalCat2}</p>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -204,12 +286,15 @@ export default function TestResultsTab({
               Kategori Tes
             </label>
             <select
-              value={testForm.test_category || 'periodik'}
+              value={testForm.test_category || categoryOptions[0]?.slug || 'periodik'}
               onChange={(e) => handleCategoryChange(e.target.value)}
               className="w-full min-h-[46px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-600 focus:bg-white cursor-pointer"
             >
-              <option value="periodik">Periodik</option>
-              <option value="mingguan">Mingguan</option>
+              {categoryOptions.map((cat) => (
+                <option key={cat.id || cat.slug} value={cat.slug}>
+                  {cat.name}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -294,27 +379,81 @@ export default function TestResultsTab({
 
       {/* BAWAH: RIWAYAT TIME TRIAL (FULL WIDTH) */}
       <div className="bg-white border border-slate-200 rounded-3xl shadow-sm overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center shrink-0">
-              <Flame className="w-5 h-5" />
+        <div className="p-4 sm:p-5 border-b border-slate-100 space-y-3.5">
+          {/* BARIS 1: JUDUL & FILTER DINAMIS */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center shrink-0">
+                <Flame className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900">15 Hasil Time Trial Terbaru</h3>
+                <p className="text-xs text-slate-500">Data catatan waktu yang tersimpan</p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-base font-black text-slate-900">15 Hasil Time Trial Terbaru</h3>
-              <p className="text-xs text-slate-500">Data catatan waktu yang tersimpan</p>
+
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 min-h-[40px] self-start sm:self-auto">
+              <Filter className="w-3.5 h-3.5 text-slate-500" />
+              <select
+                value={filterCategory}
+                onChange={(e) => setFilterCategory(e.target.value)}
+                className="text-xs bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer"
+              >
+                <option value="Semua">Semua Kategori</option>
+                {categoryOptions.map((cat) => (
+                  <option key={cat.id || cat.slug} value={cat.slug}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 min-h-[40px] self-start sm:self-auto">
-            <Filter className="w-3.5 h-3.5 text-slate-500" />
-            <select
-              value={filterCategory}
-              onChange={(e) => setFilterCategory(e.target.value)}
-              className="text-xs bg-transparent font-bold text-slate-700 focus:outline-none cursor-pointer"
+
+          {/* BARIS 2: TEMPLATE, IMPORT, EXPORT EXCEL, EXPORT PDF */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => downloadTestResultsTemplate(athletes)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-extrabold transition cursor-pointer"
             >
-              <option value="Semua">Semua Kategori</option>
-              <option value="periodik">Periodik</option>
-              <option value="mingguan">Mingguan</option>
-            </select>
+              <Download className="w-3.5 h-3.5" />
+              Template Excel
+            </button>
+
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".csv,.xls,text/csv,application/vnd.ms-excel"
+              onChange={handleImportFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => importInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition cursor-pointer disabled:opacity-60"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              {importing ? 'Mengimport...' : 'Import Data'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => exportTestResultsToExcel(filteredTests, filterLabel)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-extrabold transition cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Export Excel
+            </button>
+
+            <button
+              type="button"
+              onClick={() => exportTestResultsToPDF(filteredTests, filterLabel)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-extrabold transition cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Export PDF
+            </button>
           </div>
         </div>
 
@@ -328,13 +467,9 @@ export default function TestResultsTab({
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
                   <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold capitalize border ${
-                      t.test_category === 'mingguan'
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-violet-50 text-violet-700 border-violet-200'
-                    }`}
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${getCategoryBadgeClass(t.test_category)}`}
                   >
-                    {t.test_category || 'periodik'}
+                    {getCategoryLabel(t.test_category)}
                   </span>
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">
                     {t.event_name}
@@ -394,13 +529,9 @@ export default function TestResultsTab({
                   <td className="py-3.5 px-5 font-extrabold text-slate-900">{t.athletes?.name || '-'}</td>
                   <td className="py-3.5 px-4">
                     <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold capitalize border ${
-                        t.test_category === 'mingguan'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-violet-50 text-violet-700 border-violet-200'
-                      }`}
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${getCategoryBadgeClass(t.test_category)}`}
                     >
-                      {t.test_category || 'periodik'}
+                      {getCategoryLabel(t.test_category)}
                     </span>
                   </td>
                   <td className="py-3.5 px-4">

@@ -1,12 +1,13 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
-  getAthletes, createAthlete, updateAthlete, deleteAthlete, uploadAthletePhoto,
+  getAthletes, createAthlete, bulkCreateAthletes, updateAthlete, deleteAthlete, deleteAllAthletes, uploadAthletePhoto,
   getTrainingLogs, createTrainingLog, updateTrainingLog, deleteTrainingLog,
-  getTestResults, createTestResult, updateTestResult, deleteTestResult,
+  getTestResults, createTestResult, bulkCreateTestResults, updateTestResult, deleteTestResult,
+  getTestCategories, createTestCategory, updateTestCategory, deleteTestCategory,
   getTestEvents, createTestEvent, updateTestEvent, deleteTestEvent,
   getClassifications, createClassification, updateClassification, deleteClassification,
   getComparisons, createComparison, updateComparison, deleteComparison,
-  getAnnualProbabilities, bulkCreateAnnualProbabilities, deleteAnnualProbability
+  getAnnualProbabilities, bulkCreateAnnualProbabilities, deleteAnnualProbability, deleteAnnualProbabilitiesByYear
 } from './api';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
@@ -17,6 +18,7 @@ import AthletesTab from './components/AthletesTab';
 import ClassificationsTab from './components/ClassificationsTab';
 import TrainingLogsTab from './components/TrainingLogsTab';
 import TestResultsTab from './components/TestResultsTab';
+import TestCategoriesTab from './components/TestCategoriesTab';
 import ComparisonsTab from './components/ComparisonsTab';
 import AnnualProbabilityTab from './components/AnnualProbabilityTab';
 import StopwatchTab from './components/StopwatchTab';
@@ -51,6 +53,7 @@ export default function App() {
   const [classifications, setClassifications] = useState([]);
   const [logs, setLogs] = useState([]);
   const [tests, setTests] = useState([]);
+  const [testCategories, setTestCategories] = useState([]);
   const [testEvents, setTestEvents] = useState([]);
   const [comparisons, setComparisons] = useState([]);
   const [annualProbabilities, setAnnualProbabilities] = useState([]);
@@ -136,11 +139,12 @@ export default function App() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const [aData, lData, tData, eData, cData, compData, annualData] = await Promise.all([
+      const [aData, lData, tData, eData, catData, cData, compData, annualData] = await Promise.all([
         getAthletes(),
         getTrainingLogs(),
         getTestResults(),
         getTestEvents(),
+        getTestCategories().catch(() => []),
         getClassifications(),
         getComparisons(),
         getAnnualProbabilities()
@@ -149,6 +153,7 @@ export default function App() {
       setLogs(lData || []);
       setTests(tData || []);
       setTestEvents(eData || []);
+      setTestCategories(catData || []);
       setClassifications(cData || []);
       setComparisons(compData || []);
       setAnnualProbabilities(annualData || []);
@@ -220,6 +225,20 @@ export default function App() {
     }
   };
 
+  const handleBulkImportAthletes = async (rows) => {
+    try {
+      await bulkCreateAthletes(rows);
+      showAlert(
+        'success',
+        `**${rows.length} atlet** berhasil diimport ke daftar atlet.`,
+        'Import Berhasil'
+      );
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Import Atlet');
+    }
+  };
+
   const handleDeleteAthlete = (id) => {
     const name = getAthleteName(id);
     openConfirm({
@@ -232,6 +251,63 @@ export default function App() {
           await loadAll();
         } catch (err) {
           showAlert('error', err.message, 'Gagal Menghapus Atlet');
+        }
+      }
+    });
+  };
+
+  const handleDeleteAllAthletes = () => {
+    if (athletes.length === 0) return;
+    openConfirm({
+      title: 'Hapus Semua Atlet?',
+      message: `Seluruh **${athletes.length} data atlet** beserta semua log latihan & hasil tesnya akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.`,
+      confirmText: 'Ya, Hapus Semua',
+      onConfirm: async () => {
+        try {
+          await deleteAllAthletes();
+          showAlert('success', `Seluruh **${athletes.length} atlet** telah dihapus.`, 'Semua Atlet Dihapus');
+          setSelectedAthleteId('');
+          await loadAll();
+        } catch (err) {
+          showAlert('error', err.message, 'Gagal Menghapus Semua Atlet');
+        }
+      }
+    });
+  };
+
+  // Handler CRUD Kategori Tes
+  const handleAddCategory = async (payload) => {
+    try {
+      await createTestCategory(payload);
+      showAlert('success', `Kategori tes **${payload.name}** berhasil ditambahkan.`, 'Kategori Ditambahkan');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Menambahkan Kategori');
+    }
+  };
+
+  const handleUpdateCategory = async (id, payload) => {
+    try {
+      await updateTestCategory(id, payload);
+      showAlert('success', `Kategori tes **${payload.name}** berhasil diperbarui.`, 'Kategori Diperbarui');
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Memperbarui Kategori');
+    }
+  };
+
+  const handleDeleteCategory = (id) => {
+    const target = testCategories.find((c) => c.id === id);
+    openConfirm({
+      title: 'Hapus Kategori Tes?',
+      message: `Kategori "${target?.name || 'data ini'}" akan dihapus dari daftar.`,
+      onConfirm: async () => {
+        try {
+          await deleteTestCategory(id);
+          showAlert('success', `Kategori **${target?.name || 'Data'}** telah dihapus.`, 'Kategori Dihapus');
+          await loadAll();
+        } catch (err) {
+          showAlert('error', err.message, 'Gagal Menghapus Kategori');
         }
       }
     });
@@ -361,6 +437,28 @@ export default function App() {
     });
   };
 
+  const handleDeleteAnnualByYear = (year) => {
+    const count = annualProbabilities.filter((d) => Number(d.year) === Number(year)).length;
+    openConfirm({
+      title: `Hapus Semua Data Tahun ${year}?`,
+      message: `Sebanyak ${count} data arsip di tahun ${year} akan dihapus permanen. Tindakan ini tidak bisa dibatalkan.`,
+      confirmText: `Ya, Hapus ${year}`,
+      onConfirm: async () => {
+        try {
+          await deleteAnnualProbabilitiesByYear(year);
+          showAlert(
+            'success',
+            `Seluruh data arsip tahun **${year}** (${count} data) berhasil dihapus.`,
+            'Tahun Dihapus'
+          );
+          await loadAll();
+        } catch (err) {
+          showAlert('error', err.message, 'Gagal Menghapus Data Tahun');
+        }
+      }
+    });
+  };
+
   const handleAddLog = async (e) => {
     e.preventDefault();
     if (!logForm.athlete_id || !logForm.distance_meters) {
@@ -439,7 +537,8 @@ export default function App() {
     }
     const sec = testForm.time_seconds ? Number(testForm.time_seconds) : parseDisplayToSeconds(testForm.time_display);
     const category = testForm.test_category || 'periodik';
-    const catLabel = category === 'mingguan' ? 'Mingguan' : 'Periodik';
+    const foundCat = testCategories.find((c) => c.slug === category);
+    const catLabel = foundCat ? foundCat.name : category;
     const athleteName = getAthleteName(testForm.athlete_id);
     const payload = {
       athlete_id: testForm.athlete_id,
@@ -471,6 +570,21 @@ export default function App() {
       await loadAll();
     } catch (err) {
       showAlert('error', err.message, testForm.id ? 'Gagal Memperbarui Tes' : 'Gagal Menyimpan Tes');
+    }
+  };
+
+  const handleBulkImportTests = async (rows, skipped = 0) => {
+    try {
+      await bulkCreateTestResults(rows);
+      const skipNote = skipped > 0 ? ` (${skipped} baris dilewati karena nama atlet tidak ditemukan)` : '';
+      showAlert(
+        'success',
+        `**${rows.length} hasil tes** berhasil diimport${skipNote}.`,
+        'Import Berhasil'
+      );
+      await loadAll();
+    } catch (err) {
+      showAlert('error', err.message, 'Gagal Import Hasil Tes');
     }
   };
 
@@ -624,6 +738,7 @@ export default function App() {
                 logs={logs}
                 tests={tests}
                 testEvents={testEvents}
+                testCategories={testCategories}
                 selectedAthleteId={selectedAthleteId}
                 setSelectedAthleteId={setSelectedAthleteId}
               />
@@ -636,6 +751,9 @@ export default function App() {
                 setAthleteForm={setAthleteForm}
                 onSaveAthlete={handleSaveAthlete}
                 onDeleteAthlete={handleDeleteAthlete}
+                onDeleteAllAthletes={handleDeleteAllAthletes}
+                onBulkImportAthletes={handleBulkImportAthletes}
+                onShowAlert={showAlert}
               />
             )}
             {tab === 'classifications' && (
@@ -662,10 +780,21 @@ export default function App() {
                 athletes={athletes}
                 tests={tests}
                 testEvents={testEvents}
+                testCategories={testCategories}
                 testForm={testForm}
                 setTestForm={setTestForm}
                 onAddTest={handleAddTest}
                 onDeleteTest={handleDeleteTest}
+                onBulkImportTests={handleBulkImportTests}
+                onShowAlert={showAlert}
+              />
+            )}
+            {tab === 'test_categories' && (
+              <TestCategoriesTab
+                testCategories={testCategories}
+                onAddCategory={handleAddCategory}
+                onUpdateCategory={handleUpdateCategory}
+                onDeleteCategory={handleDeleteCategory}
               />
             )}
             {tab === 'comparisons' && (
@@ -687,6 +816,7 @@ export default function App() {
                 tests={tests}
                 onBulkImport={handleBulkImportAnnual}
                 onDeleteAnnualProbability={handleDeleteAnnual}
+                onDeleteAnnualByYear={handleDeleteAnnualByYear}
                 onShowAlert={showAlert}
               />
             )}
@@ -694,6 +824,7 @@ export default function App() {
               <StopwatchTab
                 athletes={athletes}
                 testEvents={testEvents}
+                testCategories={testCategories}
                 onSaveBatchTests={handleSaveBatchTests}
                 onShowAlert={showAlert}
               />
@@ -701,6 +832,7 @@ export default function App() {
             {tab === 'events' && (
               <TestEventsTab
                 testEvents={testEvents}
+                testCategories={testCategories}
                 onAddEvent={handleAddEvent}
                 onUpdateEvent={handleUpdateEvent}
                 onDeleteEvent={handleDeleteEvent}

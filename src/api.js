@@ -40,6 +40,16 @@ export const createAthlete = async (athlete) => {
   return data[0]
 }
 
+export const bulkCreateAthletes = async (rows) => {
+  if (!Array.isArray(rows) || rows.length === 0) return []
+  const { data, error } = await supabase
+    .from('athletes')
+    .insert(rows)
+    .select()
+  if (error) throw error
+  return data
+}
+
 export const updateAthlete = async (id, updates) => {
   const { data, error } = await supabase
     .from('athletes')
@@ -55,6 +65,14 @@ export const deleteAthlete = async (id) => {
     .from('athletes')
     .delete()
     .eq('id', id)
+  if (error) throw error
+}
+
+export const deleteAllAthletes = async () => {
+  const { error } = await supabase
+    .from('athletes')
+    .delete()
+    .not('id', 'is', null)
   if (error) throw error
 }
 
@@ -99,7 +117,7 @@ export const deleteTrainingLog = async (id) => {
   if (error) throw error
 }
 
-// ==================== HASIL TES / TIME TRIAL (CRUD) ====================
+// ==================== HASIL TES / TIME TRIAL (CRUD & BULK IMPORT) ====================
 export const getTestResults = async (athleteId = null) => {
   let query = supabase
     .from('test_results')
@@ -122,6 +140,16 @@ export const createTestResult = async (result) => {
   return data[0]
 }
 
+export const bulkCreateTestResults = async (rows) => {
+  if (!Array.isArray(rows) || rows.length === 0) return []
+  const { data, error } = await supabase
+    .from('test_results')
+    .insert(rows)
+    .select()
+  if (error) throw error
+  return data
+}
+
 export const updateTestResult = async (id, updates) => {
   const { data, error } = await supabase
     .from('test_results')
@@ -135,6 +163,43 @@ export const updateTestResult = async (id, updates) => {
 export const deleteTestResult = async (id) => {
   const { error } = await supabase
     .from('test_results')
+    .delete()
+    .eq('id', id)
+  if (error) throw error
+}
+
+// ==================== KATEGORI TES (CRUD) ====================
+export const getTestCategories = async () => {
+  const { data, error } = await supabase
+    .from('test_categories')
+    .select('*')
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  return data
+}
+
+export const createTestCategory = async (payload) => {
+  const { data, error } = await supabase
+    .from('test_categories')
+    .insert([payload])
+    .select()
+  if (error) throw error
+  return data[0]
+}
+
+export const updateTestCategory = async (id, updates) => {
+  const { data, error } = await supabase
+    .from('test_categories')
+    .update(updates)
+    .eq('id', id)
+    .select()
+  if (error) throw error
+  return data[0]
+}
+
+export const deleteTestCategory = async (id) => {
+  const { error } = await supabase
+    .from('test_categories')
     .delete()
     .eq('id', id)
   if (error) throw error
@@ -301,5 +366,13 @@ export const deleteAnnualProbability = async (id) => {
     .from('annual_probabilities')
     .delete()
     .eq('id', id)
+  if (error) throw error
+}
+
+export const deleteAnnualProbabilitiesByYear = async (year) => {
+  const { error } = await supabase
+    .from('annual_probabilities')
+    .delete()
+    .eq('year', Number(year))
   if (error) throw error
 }

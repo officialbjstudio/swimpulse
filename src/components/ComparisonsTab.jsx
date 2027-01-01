@@ -18,6 +18,20 @@ import {
   Cell,
   LabelList
 } from 'recharts';
+import { getSavedCoachTeams } from './ProfileTab';
+
+const ATHLETE_COLORS = [
+  '#f59e0b', '#10b981', '#8b5cf6', '#ec4899',
+  '#f97316', '#14b8a6', '#6366f1', '#ef4444',
+  '#84cc16', '#06b6d4', '#d946ef', '#64748b'
+];
+
+const OUR_COLOR = '#0284c7';
+
+function getAthleteBarColor(isOurs, idx) {
+  if (isOurs) return OUR_COLOR;
+  return ATHLETE_COLORS[idx % ATHLETE_COLORS.length];
+}
 
 function parseTimeToSeconds(str) {
   if (!str) return 0;
@@ -60,6 +74,22 @@ function getClassificationBadgeColor(code) {
 
 function normalizeEventKey(name) {
   return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function normalizeKey(str) {
+  return String(str || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function formatUpperName(name) {
+  return String(name || '').trim().toUpperCase();
+}
+
+function isRegionInCoachTeams(region, coachTeams) {
+  const reg = normalizeKey(region);
+  if (!reg || !coachTeams.length) return false;
+  return coachTeams.some(
+    (team) => team && (reg === team || reg.includes(team) || team.includes(reg))
+  );
 }
 
 function calculateWinProbability(rank, gapToGold, totalCount) {
@@ -156,6 +186,14 @@ export default function ComparisonsTab({
   onUpdateComparison,
   onDeleteComparison
 }) {
+  const coachTeams = useMemo(() => {
+    return getSavedCoachTeams().map((t) => normalizeKey(t)).filter(Boolean);
+  }, []);
+
+  const ourAthleteKeys = useMemo(() => {
+    return new Set(athletes.map((a) => normalizeKey(a.name)).filter(Boolean));
+  }, [athletes]);
+
   const sortedClassifications = useMemo(() => {
     const base = classifications.length > 0
       ? [...classifications]
@@ -173,7 +211,7 @@ export default function ComparisonsTab({
   const [filterGender, setFilterGender] = useState('Semua');
   const [selectedEvent, setSelectedEvent] = useState('Semua');
   const [searchQuery, setSearchQuery] = useState('');
-  const [chartStyle, setChartStyle] = useState('lane'); // 'lane' | 'area' | 'column'
+  const [chartStyle, setChartStyle] = useState('lane');
   const [form, setForm] = useState({
     ...INITIAL_FORM,
     classification: sortedClassifications[0]?.code || 'S14'
@@ -181,7 +219,6 @@ export default function ComparisonsTab({
 
   const isEditing = Boolean(form.id);
 
-  // Daftar nomor lomba yang tersedia untuk klasifikasi terpilih
   const eventOptions = useMemo(() => {
     const set = new Set();
     comparisons
@@ -199,7 +236,6 @@ export default function ComparisonsTab({
     return ['Semua', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
   }, [comparisons, athletes, tests, selectedClass]);
 
-  // Ambil waktu terbaik (PB) atlet kita di klasifikasi terpilih
   const ourBestEntries = useMemo(() => {
     const classAthletes = athletes.filter(
       (a) => String(a.classification).toUpperCase() === String(selectedClass).toUpperCase()
@@ -218,10 +254,11 @@ export default function ComparisonsTab({
           bestMap.set(key, {
             id: `ours-${t.id}`,
             source: 'ours',
+            isOurs: true,
             event_name: t.event_name.trim(),
             classification: selectedClass,
             gender: athlete.gender || 'Pa',
-            athlete_name: athlete.name,
+            athlete_name: formatUpperName(athlete.name),
             region: 'TIM KITA',
             time_display: t.time_display,
             time_seconds: sec,
@@ -234,17 +271,23 @@ export default function ComparisonsTab({
     return Array.from(bestMap.values());
   }, [athletes, tests, selectedClass]);
 
-  // Gabungkan & kelompokkan per Nomor + Gender khusus klasifikasi terpilih
   const groupedData = useMemo(() => {
     const q = searchQuery.toLowerCase();
 
     const outsideEntries = comparisons
       .filter((c) => String(c.classification).toUpperCase() === String(selectedClass).toUpperCase())
-      .map((c) => ({
-        ...c,
-        source: 'outside',
-        time_seconds: parseTimeToSeconds(c.time_display) || Number(c.time_seconds)
-      }));
+      .map((c) => {
+        const isInOurDb = ourAthleteKeys.has(normalizeKey(c.athlete_name));
+        const isFromCoachTeam = isRegionInCoachTeams(c.region, coachTeams);
+        return {
+          ...c,
+          athlete_name: formatUpperName(c.athlete_name),
+          region: formatUpperName(c.region),
+          source: 'outside',
+          isOurs: isInOurDb || isFromCoachTeam,
+          time_seconds: parseTimeToSeconds(c.time_display) || Number(c.time_seconds)
+        };
+      });
 
     const combined = [...outsideEntries, ...ourBestEntries].filter((item) => {
       const matchGender = filterGender === 'Semua' || item.gender === filterGender;
@@ -281,17 +324,19 @@ export default function ComparisonsTab({
         const rankedItems = sortedItems.map((item, idx) => ({
           ...item,
           rank: idx + 1,
-          gap: item.time_seconds - fastest
+          gap: item.time_seconds - fastest,
+          chartColor: getAthleteBarColor(item.isOurs, idx)
         }));
         return {
           ...group,
           items: rankedItems,
           fastestTime: fastest,
-          ourAthletes: rankedItems.filter((i) => i.source === 'ours')
+          ourAthletes: rankedItems.filter((i) => i.source === 'ours'),
+          ourTotalCount: rankedItems.filter((i) => i.isOurs).length
         };
       })
       .sort((a, b) => a.event_name.localeCompare(b.event_name));
-  }, [comparisons, ourBestEntries, selectedClass, filterGender, selectedEvent, searchQuery]);
+  }, [comparisons, ourBestEntries, ourAthleteKeys, coachTeams, selectedClass, filterGender, selectedEvent, searchQuery]);
 
   const activeClassInfo = sortedClassifications.find((c) => c.code === selectedClass);
 
@@ -304,7 +349,7 @@ export default function ComparisonsTab({
   const handleSubmit = async (e) => {
     e.preventDefault();
     const event_name = form.event_name.trim();
-    const athlete_name = form.athlete_name.trim();
+    const athlete_name = formatUpperName(form.athlete_name);
     const time_display = form.time_display.trim();
     if (!event_name || !athlete_name || !time_display) return;
 
@@ -340,8 +385,8 @@ export default function ComparisonsTab({
       event_name: item.event_name,
       classification: item.classification,
       gender: item.gender || 'Pa',
-      athlete_name: item.athlete_name,
-      region: item.region || '',
+      athlete_name: formatUpperName(item.athlete_name),
+      region: formatUpperName(item.region),
       time_display: item.time_display,
       notes: item.notes || ''
     });
@@ -361,7 +406,7 @@ export default function ComparisonsTab({
             </div>
             <div>
               <h2 className="text-2xl font-black tracking-tight text-white">
-                Komper & Probability — {selectedClass}
+                Komper &amp; Probability — {selectedClass}
               </h2>
               <p className="text-xs sm:text-sm text-sky-100 mt-0.5">
                 {activeClassInfo?.description
@@ -386,7 +431,7 @@ export default function ComparisonsTab({
         </div>
       </div>
 
-      {/* PILIHAN KLASIFIKASI (S3 - S14) — RAPI GRID */}
+      {/* PILIHAN KLASIFIKASI (S3 - S14) */}
       <div className="bg-white border border-slate-200 rounded-3xl p-4 shadow-sm">
         <p className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider mb-2.5 px-1">
           Pilih Klasifikasi Khusus
@@ -435,7 +480,7 @@ export default function ComparisonsTab({
                 {isEditing ? 'Edit Data Atlet Luar' : `Tambah Data Atlet Luar (${selectedClass})`}
               </h3>
               <p className="text-xs text-slate-500">
-                Atlet kita otomatis ditarik dari hasil Time Trial terbaik. Gunakan form ini untuk input waktu pesaing luar.
+                Atlet kita otomatis ditarik dari hasil Time Trial terbaik &amp; wilayah/tim yang dipegang di Profil.
               </p>
             </div>
           </div>
@@ -482,9 +527,9 @@ export default function ComparisonsTab({
               type="text"
               required
               value={form.athlete_name}
-              onChange={(e) => setForm({ ...form, athlete_name: e.target.value })}
-              className="w-full min-h-[46px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-600 focus:bg-white transition"
-              placeholder="Nama pesaing"
+              onChange={(e) => setForm({ ...form, athlete_name: e.target.value.toUpperCase() })}
+              className="w-full min-h-[46px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-600 focus:bg-white transition"
+              placeholder="NAMA PESAING"
             />
           </div>
 
@@ -494,7 +539,7 @@ export default function ComparisonsTab({
               type="text"
               required
               value={form.region}
-              onChange={(e) => setForm({ ...form, region: e.target.value })}
+              onChange={(e) => setForm({ ...form, region: e.target.value.toUpperCase() })}
               className="w-full min-h-[46px] bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2.5 text-xs font-black uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-600 focus:bg-white transition"
               placeholder="DKI"
             />
@@ -563,7 +608,6 @@ export default function ComparisonsTab({
           </select>
         </div>
 
-        {/* TOGGLE GAYA GRAFIK */}
         <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0">
           <button
             type="button"
@@ -613,9 +657,11 @@ export default function ComparisonsTab({
         <div className="space-y-6">
           {groupedData.map((group) => {
             const chartData = group.items.map((i) => ({
-              name: `${i.athlete_name.split(' ')[0]} (${i.source === 'ours' ? 'Kita' : i.region})`,
+              name: `${i.athlete_name.split(' ')[0]} (${i.isOurs ? 'KITA' : i.region})`,
               seconds: Number(i.time_seconds.toFixed(2)),
               source: i.source,
+              isOurs: i.isOurs,
+              color: i.chartColor,
               display: i.time_display,
               rank: i.rank,
               gap: i.gap
@@ -630,7 +676,6 @@ export default function ComparisonsTab({
                 key={group.key}
                 className="bg-white border border-slate-200 rounded-3xl shadow-sm overflow-hidden"
               >
-                {/* HEADER NOMOR */}
                 <div className="p-4 sm:p-5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h3 className="text-base font-black text-slate-900">{group.event_name}</h3>
@@ -651,7 +696,7 @@ export default function ComparisonsTab({
                     </span>
                   </div>
                   <span className="text-xs font-bold text-slate-500">
-                    {group.items.length} atlet ({group.ourAthletes.length} atlet kita)
+                    {group.items.length} atlet ({group.ourTotalCount} atlet kita)
                   </span>
                 </div>
 
@@ -674,23 +719,12 @@ export default function ComparisonsTab({
                           : 'Grafik Kolom Catatan Waktu'}
                       </h4>
                     </div>
-                    <div className="flex items-center gap-3 text-[11px] font-bold text-slate-500">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-full bg-sky-600" />
-                        Atlet Kita
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
-                        Atlet Luar
-                      </span>
-                    </div>
                   </div>
 
-                  {/* MODE 1: SIMULASI LINTASAN KOLAM */}
                   {chartStyle === 'lane' && (
                     <div className="rounded-2xl border border-sky-200 bg-sky-50 overflow-hidden divide-y divide-sky-200/80">
                       {group.items.map((item) => {
-                        const isOurs = item.source === 'ours';
+                        const isOurs = item.isOurs;
                         const progress =
                           group.items.length === 1
                             ? 94
@@ -700,7 +734,7 @@ export default function ComparisonsTab({
                           <div
                             key={item.id}
                             className={`relative px-3.5 py-3 flex items-center gap-3 ${
-                              isOurs ? 'bg-sky-100/80' : 'bg-sky-50/60'
+                              isOurs ? 'bg-sky-100/90' : 'bg-white/70'
                             }`}
                           >
                             <div
@@ -717,10 +751,15 @@ export default function ComparisonsTab({
 
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center justify-between text-xs mb-1.5">
-                                <span className="font-black text-slate-900 truncate">
-                                  {item.athlete_name}{' '}
+                                <span className="font-black text-slate-900 truncate flex items-center gap-1.5">
+                                  <span>{item.athlete_name}</span>
+                                  {isOurs && (
+                                    <span className="px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[9px] font-black">
+                                      KITA
+                                    </span>
+                                  )}
                                   <span className={`font-bold ${isOurs ? 'text-sky-700' : 'text-slate-500'}`}>
-                                    ({isOurs ? 'KITA' : item.region})
+                                    ({item.source === 'ours' ? 'PB' : item.region})
                                   </span>
                                 </span>
                                 <span className="font-black text-slate-900 shrink-0 ml-2">
@@ -735,13 +774,11 @@ export default function ComparisonsTab({
                                 </span>
                               </div>
 
-                              <div className="relative h-3 rounded-full bg-white/90 border border-sky-200 overflow-hidden">
+                              <div className="relative h-3.5 rounded-full bg-slate-100 border border-slate-200 overflow-hidden">
                                 <div className="absolute right-0 top-0 bottom-0 w-1.5 bg-amber-400" />
                                 <div
-                                  className={`h-full rounded-full transition-all duration-700 ${
-                                    isOurs ? 'bg-sky-600' : 'bg-slate-400'
-                                  }`}
-                                  style={{ width: `${progress}%` }}
+                                  className="h-full rounded-full transition-all duration-700"
+                                  style={{ width: `${progress}%`, backgroundColor: item.chartColor }}
                                 />
                               </div>
                             </div>
@@ -751,29 +788,16 @@ export default function ComparisonsTab({
                     </div>
                   )}
 
-                  {/* MODE 2: KURVA / AREA CHART */}
                   {chartStyle === 'area' && (
                     <div className="w-full h-60 sm:h-64">
                       <ResponsiveContainer width="100%" height="100%">
                         <AreaChart data={chartData} margin={{ top: 20, right: 20, left: 0, bottom: 5 }}>
                           <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                          <XAxis
-                            dataKey="name"
-                            tick={{ fontSize: 11, fontWeight: 700, fill: '#334155' }}
-                          />
-                          <YAxis
-                            domain={['dataMin - 2', 'dataMax + 2']}
-                            tick={{ fontSize: 11, fill: '#64748b' }}
-                            unit="s"
-                          />
+                          <XAxis dataKey="name" tick={{ fontSize: 11, fontWeight: 700, fill: '#334155' }} />
+                          <YAxis domain={['dataMin - 2', 'dataMax + 2']} tick={{ fontSize: 11, fill: '#64748b' }} unit="s" />
                           <Tooltip
                             formatter={(val, _n, props) => [`${props.payload.display} (${val} dtk)`, 'Waktu']}
-                            contentStyle={{
-                              borderRadius: '12px',
-                              border: '1px solid #e2e8f0',
-                              fontSize: '12px',
-                              fontWeight: 700
-                            }}
+                            contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px', fontWeight: 700 }}
                           />
                           <Area
                             type="monotone"
@@ -782,58 +806,28 @@ export default function ComparisonsTab({
                             strokeWidth={3}
                             fill="#bae6fd"
                             fillOpacity={0.55}
-                            dot={(props) => {
-                              const { cx, cy, payload } = props;
-                              return (
-                                <circle
-                                  key={`dot-${payload.name}`}
-                                  cx={cx}
-                                  cy={cy}
-                                  r={payload.source === 'ours' ? 7 : 5}
-                                  fill={payload.source === 'ours' ? '#0284c7' : '#64748b'}
-                                  stroke="#ffffff"
-                                  strokeWidth={2}
-                                />
-                              );
-                            }}
                           />
                         </AreaChart>
                       </ResponsiveContainer>
                     </div>
                   )}
 
-                  {/* MODE 3: KOLOM VERTIKAL */}
                   {chartStyle === 'column' && (
                     <div className="w-full h-60 sm:h-64">
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={chartData} margin={{ top: 24, right: 16, left: 0, bottom: 5 }}>
                           <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                          <XAxis
-                            dataKey="name"
-                            tick={{ fontSize: 11, fontWeight: 700, fill: '#334155' }}
-                          />
+                          <XAxis dataKey="name" tick={{ fontSize: 11, fontWeight: 700, fill: '#334155' }} />
                           <YAxis tick={{ fontSize: 11, fill: '#64748b' }} unit="s" />
                           <Tooltip
                             formatter={(val, _n, props) => [`${props.payload.display} (${val} dtk)`, 'Waktu']}
-                            contentStyle={{
-                              borderRadius: '12px',
-                              border: '1px solid #e2e8f0',
-                              fontSize: '12px',
-                              fontWeight: 700
-                            }}
+                            contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px', fontWeight: 700 }}
                           />
                           <Bar dataKey="seconds" radius={[10, 10, 0, 0]} maxBarSize={54}>
                             {chartData.map((entry, idx) => (
-                              <Cell
-                                key={`col-${idx}`}
-                                fill={entry.source === 'ours' ? '#0284c7' : '#94a3b8'}
-                              />
+                              <Cell key={`col-${idx}`} fill={entry.color} />
                             ))}
-                            <LabelList
-                              dataKey="display"
-                              position="top"
-                              style={{ fontSize: '11px', fontWeight: 800, fill: '#0f172a' }}
-                            />
+                            <LabelList dataKey="display" position="top" style={{ fontSize: '11px', fontWeight: 800, fill: '#0f172a' }} />
                           </Bar>
                         </BarChart>
                       </ResponsiveContainer>
@@ -841,41 +835,31 @@ export default function ComparisonsTab({
                   )}
                 </div>
 
-                {/* TAMPILAN KARTU RANKING UNTUK ANDROID (TANPA SCROLLBAR) */}
+                {/* TAMPILAN KARTU RANKING UNTUK ANDROID */}
                 <div className="divide-y divide-slate-100 border-b border-slate-100 lg:hidden">
                   {group.items.map((item) => {
                     const badge = getRankBadge(item.rank);
-                    const isOurs = item.source === 'ours';
+                    const isOurs = item.isOurs;
                     return (
-                      <div
-                        key={item.id}
-                        className={`p-4 space-y-2.5 ${isOurs ? 'bg-sky-50/70' : 'bg-white'}`}
-                      >
+                      <div key={item.id} className={`p-4 space-y-2.5 ${isOurs ? 'bg-sky-50/70' : 'bg-white'}`}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${badge.className}`}
-                              >
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${badge.className}`}>
                                 {item.rank <= 3 && <Medal className={`w-3 h-3 ${badge.iconColor}`} />}
                                 {badge.label}
                               </span>
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-black border ${
-                                  isOurs
-                                    ? 'bg-sky-600 text-white border-sky-600'
-                                    : 'bg-slate-100 text-slate-700 border-slate-200'
-                                }`}
-                              >
+                              {isOurs && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-600 text-white">
+                                  KITA
+                                </span>
+                              )}
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-black border ${item.source === 'ours' ? 'bg-sky-600 text-white border-sky-600' : 'bg-slate-100 text-slate-700 border-slate-200'}`}>
                                 {item.region}
                               </span>
                             </div>
-                            <p className="text-sm font-black text-slate-900 truncate">
-                              {item.athlete_name}
-                            </p>
-                            {item.notes && (
-                              <p className="text-[11px] text-slate-500 mt-0.5">{item.notes}</p>
-                            )}
+                            <p className="text-sm font-black text-slate-900 truncate">{item.athlete_name}</p>
+                            {item.notes && <p className="text-[11px] text-slate-500 mt-0.5">{item.notes}</p>}
                           </div>
 
                           <div className="text-right shrink-0">
@@ -890,7 +874,7 @@ export default function ComparisonsTab({
                           </div>
                         </div>
 
-                        {!isOurs && (
+                        {item.source !== 'ours' && (
                           <div className="flex items-center justify-end gap-1.5 pt-1">
                             <button
                               onClick={() => handleEditClick(item)}
@@ -929,22 +913,18 @@ export default function ComparisonsTab({
                     <tbody className="divide-y divide-slate-100 text-sm">
                       {group.items.map((item) => {
                         const badge = getRankBadge(item.rank);
-                        const isOurs = item.source === 'ours';
+                        const isOurs = item.isOurs;
                         return (
-                          <tr
-                            key={item.id}
-                            className={isOurs ? 'bg-sky-50/70 hover:bg-sky-50' : 'hover:bg-slate-50'}
-                          >
+                          <tr key={item.id} className={isOurs ? 'bg-sky-50/70 hover:bg-sky-50' : 'hover:bg-slate-50'}>
                             <td className="py-3.5 px-5 whitespace-nowrap">
-                              <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold border ${badge.className}`}
-                              >
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold border ${badge.className}`}>
                                 {item.rank <= 3 && <Medal className={`w-3.5 h-3.5 ${badge.iconColor}`} />}
                                 {badge.label}
                               </span>
                             </td>
                             <td className="py-3.5 px-4">
                               <div className="flex items-center gap-2">
+                                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.chartColor }} />
                                 <span className="font-bold text-slate-900">{item.athlete_name}</span>
                                 {isOurs && (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-600 text-white">
@@ -952,22 +932,14 @@ export default function ComparisonsTab({
                                   </span>
                                 )}
                               </div>
-                              {item.notes && <p className="text-[11px] text-slate-500">{item.notes}</p>}
+                              {item.notes && <p className="text-[11px] text-slate-500 pl-4">{item.notes}</p>}
                             </td>
                             <td className="py-3.5 px-4 whitespace-nowrap">
-                              <span
-                                className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-black border ${
-                                  isOurs
-                                    ? 'bg-sky-600 text-white border-sky-600'
-                                    : 'bg-slate-100 text-slate-700 border-slate-200'
-                                }`}
-                              >
+                              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-black border ${item.source === 'ours' ? 'bg-sky-600 text-white border-sky-600' : 'bg-slate-100 text-slate-700 border-slate-200'}`}>
                                 {item.region}
                               </span>
                             </td>
-                            <td className="py-3.5 px-4 font-black text-slate-900 whitespace-nowrap">
-                              {item.time_display}
-                            </td>
+                            <td className="py-3.5 px-4 font-black text-slate-900 whitespace-nowrap">{item.time_display}</td>
                             <td className="py-3.5 px-4 font-bold whitespace-nowrap">
                               {item.rank === 1 ? (
                                 <span className="text-emerald-600">Tercepat</span>
@@ -976,7 +948,7 @@ export default function ComparisonsTab({
                               )}
                             </td>
                             <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                              {isOurs ? (
+                              {item.source === 'ours' ? (
                                 <span className="text-[11px] font-bold text-sky-600">Otomatis PB</span>
                               ) : (
                                 <div className="inline-flex gap-1.5">
@@ -1009,7 +981,7 @@ export default function ComparisonsTab({
                   <div className="flex items-center gap-2">
                     <Target className="w-4 h-4 text-sky-600" />
                     <h4 className="text-sm font-black text-slate-900">
-                      Analisis Peluang (%) & Rekomendasi Latihan Khusus Atlet Kita
+                      Analisis Peluang (%) &amp; Rekomendasi Latihan Khusus Atlet Kita
                     </h4>
                   </div>
 
@@ -1041,10 +1013,7 @@ export default function ComparisonsTab({
                             : 'text-rose-700 bg-rose-50 border-rose-200';
 
                         return (
-                          <div
-                            key={our.id}
-                            className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3"
-                          >
+                          <div key={our.id} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-2.5">
                                 <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
@@ -1063,7 +1032,6 @@ export default function ComparisonsTab({
                               </span>
                             </div>
 
-                            {/* PROGRESS BAR PROBABILITY */}
                             <div>
                               <div className="flex items-center justify-between text-[11px] font-bold mb-1">
                                 <span className="text-slate-600">{prob.status}</span>
@@ -1077,7 +1045,6 @@ export default function ComparisonsTab({
                               </div>
                             </div>
 
-                            {/* REKOMENDASI SESI LATIHAN */}
                             <div className="pt-2 border-t border-slate-100">
                               <div className="flex items-center gap-1.5 text-xs font-black text-slate-800 mb-1.5">
                                 <Dumbbell className="w-3.5 h-3.5 text-sky-600" />
