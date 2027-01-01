@@ -18,7 +18,6 @@ import {
   LabelList
 } from 'recharts';
 import {
-  TEMPLATE_HEADERS,
   parseTimeToSeconds,
   downloadAnnualProbabilityTemplate,
   parseAnnualProbabilityCSV
@@ -304,7 +303,7 @@ export default function AnnualProbabilityTab({
         </div>
       </div>
 
-      {/* PILIHAN TAHUN & PANDUAN FORMAT */}
+      {/* PILIHAN TAHUN & INFO DATA */}
       <div className="bg-white border border-slate-200 rounded-3xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider mr-1">
@@ -332,9 +331,9 @@ export default function AnnualProbabilityTab({
           })}
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-500">
+        <div className="flex items-center gap-2 text-[11px] font-bold text-slate-500">
           <FileSpreadsheet className="w-4 h-4 text-sky-600 shrink-0" />
-          <span>Header: {TEMPLATE_HEADERS.join(', ')}</span>
+          <span>{yearData.length} data arsip di tahun {activeYear}</span>
         </div>
       </div>
 
