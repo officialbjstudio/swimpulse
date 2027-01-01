@@ -251,3 +251,55 @@ export const deleteComparison = async (id) => {
     .eq('id', id)
   if (error) throw error
 }
+
+// ==================== PROBABILITY TAHUNAN (CRUD & BULK IMPORT) ====================
+export const getAnnualProbabilities = async (year = null) => {
+  let query = supabase
+    .from('annual_probabilities')
+    .select('*')
+    .order('year', { ascending: false })
+    .order('time_seconds', { ascending: true })
+
+  if (year) query = query.eq('year', Number(year))
+
+  const { data, error } = await query
+  if (error) throw error
+  return data
+}
+
+export const createAnnualProbability = async (payload) => {
+  const { data, error } = await supabase
+    .from('annual_probabilities')
+    .insert([payload])
+    .select()
+  if (error) throw error
+  return data[0]
+}
+
+export const bulkCreateAnnualProbabilities = async (rows) => {
+  if (!Array.isArray(rows) || rows.length === 0) return []
+  const { data, error } = await supabase
+    .from('annual_probabilities')
+    .insert(rows)
+    .select()
+  if (error) throw error
+  return data
+}
+
+export const updateAnnualProbability = async (id, updates) => {
+  const { data, error } = await supabase
+    .from('annual_probabilities')
+    .update(updates)
+    .eq('id', id)
+    .select()
+  if (error) throw error
+  return data[0]
+}
+
+export const deleteAnnualProbability = async (id) => {
+  const { error } = await supabase
+    .from('annual_probabilities')
+    .delete()
+    .eq('id', id)
+  if (error) throw error
+}

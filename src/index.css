@@ -27,12 +27,12 @@
   }
 }
 
-@media (max-width: 1024px) {
-  * {
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-  *::-webkit-scrollbar {
-    display: none;
-  }
+/* Sembunyikan scrollbar di semua layar (desktop & mobile) tetap bisa di-scroll */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
 }

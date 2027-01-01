@@ -5,7 +5,8 @@ import {
   getTestResults, createTestResult, updateTestResult, deleteTestResult,
   getTestEvents, createTestEvent, updateTestEvent, deleteTestEvent,
   getClassifications, createClassification, updateClassification, deleteClassification,
-  getComparisons, createComparison, updateComparison, deleteComparison
+  getComparisons, createComparison, updateComparison, deleteComparison,
+  getAnnualProbabilities, bulkCreateAnnualProbabilities, deleteAnnualProbability
 } from './api';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
@@ -17,11 +18,13 @@ import ClassificationsTab from './components/ClassificationsTab';
 import TrainingLogsTab from './components/TrainingLogsTab';
 import TestResultsTab from './components/TestResultsTab';
 import ComparisonsTab from './components/ComparisonsTab';
+import AnnualProbabilityTab from './components/AnnualProbabilityTab';
 import StopwatchTab from './components/StopwatchTab';
 import TestEventsTab from './components/TestEventsTab';
 import StylesTab from './components/StylesTab';
 import ProfileTab from './components/ProfileTab';
 import GlobalAlert from './components/GlobalAlert';
+import ConfirmModal from './components/ConfirmModal';
 
 const MONTHS = ['April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September'];
 const TODAY = new Date().toISOString().split('T')[0];
@@ -50,6 +53,7 @@ export default function App() {
   const [tests, setTests] = useState([]);
   const [testEvents, setTestEvents] = useState([]);
   const [comparisons, setComparisons] = useState([]);
+  const [annualProbabilities, setAnnualProbabilities] = useState([]);
   const [selectedAthleteId, setSelectedAthleteId] = useState('');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -58,6 +62,37 @@ export default function App() {
   const [alert, setAlert] = useState(null);
   const showAlert = (type, message, title) => {
     setAlert({ type, message, title });
+  };
+
+  // State Modal Konfirmasi Universal
+  const [confirmState, setConfirmState] = useState({
+    open: false,
+    title: '',
+    message: '',
+    confirmText: 'Ya, Hapus',
+    variant: 'danger',
+    onConfirm: null
+  });
+  const [confirmLoading, setConfirmLoading] = useState(false);
+
+  const openConfirm = ({ title, message, confirmText = 'Ya, Hapus', variant = 'danger', onConfirm }) => {
+    setConfirmState({ open: true, title, message, confirmText, variant, onConfirm });
+  };
+
+  const closeConfirm = () => {
+    if (confirmLoading) return;
+    setConfirmState((prev) => ({ ...prev, open: false, onConfirm: null }));
+  };
+
+  const executeConfirm = async () => {
+    if (!confirmState.onConfirm) return;
+    setConfirmLoading(true);
+    try {
+      await confirmState.onConfirm();
+    } finally {
+      setConfirmLoading(false);
+      setConfirmState((prev) => ({ ...prev, open: false, onConfirm: null }));
+    }
   };
 
   const [athleteForm, setAthleteForm] = useState(INITIAL_ATHLETE_FORM);
@@ -101,13 +136,14 @@ export default function App() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const [aData, lData, tData, eData, cData, compData] = await Promise.all([
+      const [aData, lData, tData, eData, cData, compData, annualData] = await Promise.all([
         getAthletes(),
         getTrainingLogs(),
         getTestResults(),
         getTestEvents(),
         getClassifications(),
-        getComparisons()
+        getComparisons(),
+        getAnnualProbabilities()
       ]);
       setAthletes(aData || []);
       setLogs(lData || []);
@@ -115,6 +151,7 @@ export default function App() {
       setTestEvents(eData || []);
       setClassifications(cData || []);
       setComparisons(compData || []);
+      setAnnualProbabilities(annualData || []);
       if (aData?.length && !selectedAthleteId) {
         setSelectedAthleteId(aData[0].id);
         setLogForm((f) => ({ ...f, athlete_id: aData[0].id }));
@@ -157,7 +194,6 @@ export default function App() {
       const name = athleteForm.name.trim();
       let photoUrl = athleteForm.photo_url || null;
 
-      // Upload foto baru jika user memilih file
       if (athleteForm.photo_file) {
         photoUrl = await uploadAthletePhoto(athleteForm.photo_file);
       }
@@ -184,16 +220,21 @@ export default function App() {
     }
   };
 
-  const handleDeleteAthlete = async (id) => {
+  const handleDeleteAthlete = (id) => {
     const name = getAthleteName(id);
-    if (!window.confirm(`Hapus ${name} beserta semua log & hasil tesnya?`)) return;
-    try {
-      await deleteAthlete(id);
-      showAlert('success', `Data **${name}** beserta seluruh riwayatnya telah dihapus.`, 'Atlet Dihapus');
-      await loadAll();
-    } catch (err) {
-      showAlert('error', err.message, 'Gagal Menghapus Atlet');
-    }
+    openConfirm({
+      title: 'Hapus Atlet?',
+      message: `Data "${name}" beserta semua log latihan & hasil tesnya akan dihapus permanen.`,
+      onConfirm: async () => {
+        try {
+          await deleteAthlete(id);
+          showAlert('success', `Data **${name}** beserta seluruh riwayatnya telah dihapus.`, 'Atlet Dihapus');
+          await loadAll();
+        } catch (err) {
+          showAlert('error', err.message, 'Gagal Menghapus Atlet');
+        }
+      }
+    });
   };
 
   // Handler CRUD Klasifikasi Atlet
@@ -217,16 +258,21 @@ export default function App() {
     }
   };
 
-  const handleDeleteClassification = async (id) => {
+  const handleDeleteClassification = (id) => {
     const target = classifications.find((c) => c.id === id);
-    if (!window.confirm(`Hapus klasifikasi "${target?.code || 'data ini'}"?`)) return;
-    try {
-      await deleteClassification(id);
-      showAlert('success', `Klasifikasi **${target?.code || 'Data'}** telah dihapus.`, 'Klasifikasi Dihapus');
-      await loadAll();
-    } catch (err) {
-      showAlert('error', err.message, 'Gagal Menghapus Klasifikasi');
-    }
+    openConfirm({
+      title: 'Hapus Klasifikasi?',
+      message: `Klasifikasi "${target?.code || 'data ini'}" akan dihapus dari daftar.`,
+      onConfirm: async () => {
+        try {
+          await deleteClassification(id);
+          showAlert('success', `Klasifikasi **${target?.code || 'Data'}** telah dihapus.`, 'Klasifikasi Dihapus');
+          await loadAll();
+        } catch (err) {
+          showAlert('error', err.message, 'Gagal Menghapus Klasifikasi');
+        }
+      }
+    });
   };
 
   // Handler CRUD Komper / Probability
@@ -258,20 +304,61 @@ export default function App() {
     }
   };
 
-  const handleDeleteComparison = async (id) => {
+  const handleDeleteComparison = (id) => {
     const target = comparisons.find((c) => c.id === id);
-    if (!window.confirm(`Hapus data komparasi "${target?.athlete_name || 'data ini'}"?`)) return;
+    openConfirm({
+      title: 'Hapus Data Komparasi?',
+      message: `Data "${target?.athlete_name || 'data ini'}" akan dihapus permanen.`,
+      onConfirm: async () => {
+        try {
+          await deleteComparison(id);
+          showAlert(
+            'success',
+            `Data **${target?.athlete_name || 'Data'}** telah dihapus.`,
+            'Komparasi Dihapus'
+          );
+          await loadAll();
+        } catch (err) {
+          showAlert('error', err.message, 'Gagal Menghapus Komparasi');
+        }
+      }
+    });
+  };
+
+  // Handler Bulk Import & Delete Probability Tahunan
+  const handleBulkImportAnnual = async (rows) => {
     try {
-      await deleteComparison(id);
+      await bulkCreateAnnualProbabilities(rows);
       showAlert(
         'success',
-        `Data **${target?.athlete_name || 'Data'}** telah dihapus.`,
-        'Komparasi Dihapus'
+        `**${rows.length} baris data** berhasil diimport ke arsip Probability Tahunan.`,
+        'Import Berhasil'
       );
       await loadAll();
     } catch (err) {
-      showAlert('error', err.message, 'Gagal Menghapus Komparasi');
+      showAlert('error', err.message, 'Gagal Import Data');
     }
+  };
+
+  const handleDeleteAnnual = (id) => {
+    const target = annualProbabilities.find((d) => d.id === id);
+    openConfirm({
+      title: 'Hapus Data Arsip?',
+      message: `Data "${target?.athlete_name || 'ini'}" (${target?.year || ''}) akan dihapus permanen dari Probability Tahunan.`,
+      onConfirm: async () => {
+        try {
+          await deleteAnnualProbability(id);
+          showAlert(
+            'success',
+            `Data **${target?.athlete_name || 'arsip'}** berhasil dihapus.`,
+            'Data Dihapus'
+          );
+          await loadAll();
+        } catch (err) {
+          showAlert('error', err.message, 'Gagal Menghapus');
+        }
+      }
+    });
   };
 
   const handleAddLog = async (e) => {
@@ -313,18 +400,26 @@ export default function App() {
     }
   };
 
-  const handleDeleteLog = async (id) => {
+  const handleDeleteLog = (id) => {
     const target = logs.find((l) => l.id === id);
-    try {
-      await deleteTrainingLog(id);
-      const info = target
-        ? `Log **${Number(target.distance_meters).toLocaleString('id-ID')} m** milik **${target.athletes?.name || 'atlet'}** dihapus.`
-        : 'Log latihan berhasil dihapus.';
-      showAlert('success', info, 'Log Dihapus');
-      await loadAll();
-    } catch (err) {
-      showAlert('error', err.message, 'Gagal Menghapus Log');
-    }
+    openConfirm({
+      title: 'Hapus Log Latihan?',
+      message: target
+        ? `Log ${Number(target.distance_meters).toLocaleString('id-ID')} m milik "${target.athletes?.name || 'atlet'}" akan dihapus permanen.`
+        : 'Log latihan ini akan dihapus permanen.',
+      onConfirm: async () => {
+        try {
+          await deleteTrainingLog(id);
+          const info = target
+            ? `Log **${Number(target.distance_meters).toLocaleString('id-ID')} m** milik **${target.athletes?.name || 'atlet'}** dihapus.`
+            : 'Log latihan berhasil dihapus.';
+          showAlert('success', info, 'Log Dihapus');
+          await loadAll();
+        } catch (err) {
+          showAlert('error', err.message, 'Gagal Menghapus Log');
+        }
+      }
+    });
   };
 
   const parseDisplayToSeconds = (str) => {
@@ -394,18 +489,26 @@ export default function App() {
     }
   };
 
-  const handleDeleteTest = async (id) => {
+  const handleDeleteTest = (id) => {
     const target = tests.find((t) => t.id === id);
-    try {
-      await deleteTestResult(id);
-      const info = target
-        ? `Hasil tes **${target.event_name}** (**${target.time_display}**) milik **${target.athletes?.name || 'atlet'}** dihapus.`
-        : 'Hasil tes berhasil dihapus.';
-      showAlert('success', info, 'Hasil Tes Dihapus');
-      await loadAll();
-    } catch (err) {
-      showAlert('error', err.message, 'Gagal Menghapus Tes');
-    }
+    openConfirm({
+      title: 'Hapus Hasil Tes?',
+      message: target
+        ? `Hasil tes "${target.event_name}" (${target.time_display}) milik "${target.athletes?.name || 'atlet'}" akan dihapus permanen.`
+        : 'Hasil tes ini akan dihapus permanen.',
+      onConfirm: async () => {
+        try {
+          await deleteTestResult(id);
+          const info = target
+            ? `Hasil tes **${target.event_name}** (**${target.time_display}**) milik **${target.athletes?.name || 'atlet'}** dihapus.`
+            : 'Hasil tes berhasil dihapus.';
+          showAlert('success', info, 'Hasil Tes Dihapus');
+          await loadAll();
+        } catch (err) {
+          showAlert('error', err.message, 'Gagal Menghapus Tes');
+        }
+      }
+    });
   };
 
   // Handler CRUD Nomor Tes & Gaya Renang
@@ -431,16 +534,21 @@ export default function App() {
     }
   };
 
-  const handleDeleteEvent = async (id) => {
+  const handleDeleteEvent = (id) => {
     const target = testEvents.find((ev) => ev.id === id);
-    if (!window.confirm(`Hapus "${target?.name || 'data ini'}"?`)) return;
-    try {
-      await deleteTestEvent(id);
-      showAlert('success', `**${target?.name || 'Data'}** telah dihapus.`, 'Berhasil Dihapus');
-      await loadAll();
-    } catch (err) {
-      showAlert('error', err.message, 'Gagal Menghapus');
-    }
+    openConfirm({
+      title: 'Hapus Data?',
+      message: `"${target?.name || 'data ini'}" akan dihapus dari daftar.`,
+      onConfirm: async () => {
+        try {
+          await deleteTestEvent(id);
+          showAlert('success', `**${target?.name || 'Data'}** telah dihapus.`, 'Berhasil Dihapus');
+          await loadAll();
+        } catch (err) {
+          showAlert('error', err.message, 'Gagal Menghapus');
+        }
+      }
+    });
   };
 
   if (view === 'landing') {
@@ -472,6 +580,16 @@ export default function App() {
   return (
     <>
       <GlobalAlert alert={alert} onClose={() => setAlert(null)} />
+      <ConfirmModal
+        open={confirmState.open}
+        title={confirmState.title}
+        message={confirmState.message}
+        confirmText={confirmState.confirmText}
+        variant={confirmState.variant}
+        loading={confirmLoading}
+        onConfirm={executeConfirm}
+        onClose={closeConfirm}
+      />
       <DashboardLayout tab={tab} setTab={handleSetTab} onLogout={handleLogout}>
         {errorMsg && (
           <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium">
@@ -559,6 +677,17 @@ export default function App() {
                 onAddComparison={handleAddComparison}
                 onUpdateComparison={handleUpdateComparison}
                 onDeleteComparison={handleDeleteComparison}
+              />
+            )}
+            {tab === 'annual_prob' && (
+              <AnnualProbabilityTab
+                annualProbabilities={annualProbabilities}
+                classifications={classifications}
+                athletes={athletes}
+                tests={tests}
+                onBulkImport={handleBulkImportAnnual}
+                onDeleteAnnualProbability={handleDeleteAnnual}
+                onShowAlert={showAlert}
               />
             )}
             {tab === 'stopwatch' && (

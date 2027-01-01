@@ -8,6 +8,7 @@ import {
   Timer,
   Gauge,
   Trophy,
+  CalendarRange,
   Layers,
   Waves,
   LogOut,
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { id: 'logs', label: 'Volume Latihan', shortLabel: 'Volume', icon: Activity },
   { id: 'tests', label: 'Hasil Time Trial', shortLabel: 'Tes', icon: Timer },
   { id: 'comparisons', label: 'Komper / Probability', shortLabel: 'Komper', icon: Trophy },
+  { id: 'annual_prob', label: 'Probability Tahunan', shortLabel: 'Tahunan', icon: CalendarRange },
   { id: 'stopwatch', label: 'Stopwatch', shortLabel: 'Timer', icon: Gauge },
   { id: 'events', label: 'Nomor Tes', shortLabel: 'Nomor', icon: Layers },
   { id: 'styles', label: 'Gaya Renang', shortLabel: 'Gaya', icon: Waves },
@@ -113,7 +115,7 @@ export default function DashboardLayout({ tab, setTab, onLogout, children }) {
         {children}
       </main>
 
-      {/* BOTTOM NAVIGATION BAR RATA & BERSIH (TANPA POPUP LAINNYA) */}
+      {/* BOTTOM NAVIGATION BAR RATA & BERSIH */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 px-2 py-2">
         <div className="grid grid-cols-5 gap-1">
           {MOBILE_BOTTOM_TABS.map((id) => {
